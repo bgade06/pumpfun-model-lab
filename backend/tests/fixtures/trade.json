@@ -1,0 +1,11 @@
+{
+  "signature": "trade-signature",
+  "mint": "TokenMint111111111111111111111111111111111",
+  "traderPublicKey": "Buyer111111111111111111111111111111111111",
+  "txType": "buy",
+  "tokenAmount": 500000,
+  "solAmount": 0.42,
+  "marketCapSol": 44.2,
+  "bondingCurveProgress": 18.4,
+  "timestamp": 1735689600000
+}

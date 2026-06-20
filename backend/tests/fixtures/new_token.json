@@ -1,0 +1,12 @@
+{
+  "signature": "new-token-signature",
+  "mint": "TokenMint111111111111111111111111111111111",
+  "traderPublicKey": "Creator1111111111111111111111111111111111",
+  "txType": "create",
+  "initialBuy": 1.25,
+  "bondingCurveKey": "Curve11111111111111111111111111111111111",
+  "marketCapSol": 31.7,
+  "name": "Useful Meme",
+  "symbol": "USEFUL",
+  "uri": "https://example.test/metadata.json"
+}

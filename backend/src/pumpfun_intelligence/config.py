@@ -1,0 +1,43 @@
+from functools import lru_cache
+from typing import Literal, Optional
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_env: Literal["development", "test", "production"] = "development"
+    log_level: str = "INFO"
+    database_url: str = "postgresql+asyncpg://pumpfun:pumpfun@localhost:5432/pumpfun"
+    redis_url: str = "redis://localhost:6379/0"
+    pumpportal_ws_url: str = "wss://pumpportal.fun/api/data"
+    pumpportal_api_key: Optional[str] = None
+    ingestion_enabled: bool = False
+    trade_ingestion_enabled: bool = False
+    heartbeat_interval_seconds: float = Field(default=20, gt=0)
+    reconnect_min_seconds: float = Field(default=1, gt=0)
+    reconnect_max_seconds: float = Field(default=30, gt=0)
+    telegram_bot_token: Optional[str] = None
+    telegram_chat_id: Optional[str] = None
+    trading_mode: Literal["paper"] = "paper"
+
+    @model_validator(mode="after")
+    def validate_backoff(self) -> "Settings":
+        if self.reconnect_max_seconds < self.reconnect_min_seconds:
+            raise ValueError("reconnect_max_seconds must be >= reconnect_min_seconds")
+        if self.trade_ingestion_enabled and not self.pumpportal_api_key:
+            raise ValueError("pumpportal_api_key is required when trade ingestion is enabled")
+        return self
+
+    def pumpportal_feed_url(self) -> str:
+        if not self.pumpportal_api_key:
+            return self.pumpportal_ws_url
+        separator = "&" if "?" in self.pumpportal_ws_url else "?"
+        return f"{self.pumpportal_ws_url}{separator}api-key={self.pumpportal_api_key}"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
