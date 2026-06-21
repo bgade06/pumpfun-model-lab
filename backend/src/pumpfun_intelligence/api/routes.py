@@ -49,6 +49,11 @@ async def feed_status(request: Request) -> dict[str, object]:
     return request.app.state.feed_health.snapshot()
 
 
+@router.get("/feed/rpc")
+async def rpc_feed_status(request: Request) -> dict[str, object]:
+    return request.app.state.rpc_feed_health.snapshot()
+
+
 @router.get("/dashboard/summary")
 async def dashboard_summary(request: Request) -> dict[str, object]:
     one_minute_ago = datetime.now(timezone.utc) - timedelta(minutes=1)

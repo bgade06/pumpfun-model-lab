@@ -2,6 +2,11 @@
 
 > An AI-assisted Solana memecoin intelligence system. Start here, then follow the links.
 
+## Claude Context
+
+- [[Claude_State]] — Current build status: what's done, what's next, known gaps
+- [[Claude_Skill]] — Build session templates and prompt briefs for each module
+
 ## Start
 
 - [[00_START_HERE]] — Mission, core thesis, build order, non-negotiables

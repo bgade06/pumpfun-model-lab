@@ -52,6 +52,8 @@ Then start coding milestone 1.
 ## Related Notes
 
 - [[Architecture_Overview]] — Full system this prompt builds
+- [[Claude_State]] — Current build status before starting
+- [[Claude_Skill]] — Per-module task templates and non-negotiables
 - [[Roadmap]] — Phase plan aligned to these modules
 - [[MVP_Spec]] — Scope for the first working version
 - [[Prompt_01_Data_Ingestion]] — Module 1 detailed prompt

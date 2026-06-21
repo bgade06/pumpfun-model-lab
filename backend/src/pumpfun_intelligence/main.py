@@ -10,7 +10,7 @@ from pumpfun_intelligence.db.session import Database
 from pumpfun_intelligence.feature_engine import generate_due_feature_rows, run_feature_scheduler
 from pumpfun_intelligence.ingestion.health import FeedHealth
 from pumpfun_intelligence.ingestion.pumpportal import PumpPortalIngestor
-from pumpfun_intelligence.ingestion.solana_rpc import SolanaRpcTradeIngestor
+from pumpfun_intelligence.ingestion.solana_rpc import SelectiveTradeIngestor
 from pumpfun_intelligence.labeling import finalize_due_outcomes, run_outcome_scheduler
 from pumpfun_intelligence.logging import configure_logging
 
@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
         app.state.ingestor = ingestor
         app.state.ingestion_task = asyncio.create_task(ingestor.run(), name="pumpportal-ingestion")
     if settings.rpc_trade_ingestion_enabled:
-        rpc_ingestor = SolanaRpcTradeIngestor(settings, database, app.state.rpc_feed_health)
+        rpc_ingestor = SelectiveTradeIngestor(settings, database, app.state.rpc_feed_health)
         app.state.rpc_ingestor = rpc_ingestor
         app.state.rpc_ingestion_task = asyncio.create_task(
             rpc_ingestor.run(), name="solana-rpc-trade-ingestion"

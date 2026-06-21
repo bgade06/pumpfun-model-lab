@@ -15,6 +15,8 @@ class FeedHealth:
     events_stored: int = 0
     events_rejected: int = 0
     reconnects: int = 0
+    bytes_received: int = 0
+    watched_tokens: int = 0
 
     def mark_started(self) -> None:
         self.started_at = datetime.now(timezone.utc)

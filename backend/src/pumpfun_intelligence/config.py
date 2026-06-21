@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     # Optional: a free Helius key yields a far more reliable RPC than the public
     # endpoint. When set, it takes precedence over solana_rpc_ws_url.
     helius_api_key: Optional[str] = None
+    # Selective trade streaming: only watch a token's trades for this window after
+    # launch, capped at this many concurrent tokens. Keeps credit/data use bounded
+    # (vs subscribing to the whole program firehose).
+    trade_watch_window_seconds: float = Field(default=480, gt=0)  # 8 minutes
+    max_watched_tokens: int = Field(default=150, gt=0)
     # A non-migrated token observed for at least this long is labeled as not
     # graduating. Pump.fun tokens that graduate almost always do so well within
     # this window; tune as more outcome data accumulates.

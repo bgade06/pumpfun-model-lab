@@ -26,7 +26,9 @@ def test_api_key_is_added_to_feed_url() -> None:
 
 
 def test_solana_rpc_url_defaults_to_public() -> None:
-    settings = Settings()
+    # _env_file=None isolates the test from a developer's local .env.
+    settings = Settings(_env_file=None)
+    assert settings.helius_api_key is None
     assert settings.solana_rpc_url() == settings.solana_rpc_ws_url
 
 

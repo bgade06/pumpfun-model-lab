@@ -1,6 +1,6 @@
 import base64
 import struct
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from pumpfun_intelligence.events import EventType, TradeSide
@@ -9,6 +9,8 @@ from pumpfun_intelligence.ingestion.solana_rpc import (
     b58encode,
     decode_trade_event,
     parse_trade_events,
+    plan_subscriptions,
+    should_flush,
     trade_event_to_normalized,
 )
 
@@ -87,6 +89,46 @@ def test_parse_trade_events_filters_program_data() -> None:
     events = parse_trade_events(logs)
     assert len(events) == 1
     assert events[0]["is_buy"] is False
+
+
+def test_should_flush_on_batch_size_or_interval() -> None:
+    assert should_flush(100, 0.0, batch_size=100, interval=2.0) is True
+    assert should_flush(5, 3.0, batch_size=100, interval=2.0) is True  # time elapsed
+    assert should_flush(5, 0.5, batch_size=100, interval=2.0) is False
+    assert should_flush(0, 100.0, batch_size=100, interval=2.0) is False  # empty buffer
+
+
+def test_plan_subscriptions_fills_free_slots() -> None:
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=timezone.utc)
+    later = now + timedelta(minutes=5)
+    subscribed: dict = {}
+    candidates = [("a", later), ("b", later), ("c", later)]
+
+    to_sub, to_unsub = plan_subscriptions(now, subscribed, candidates, max_watched=2)
+
+    assert [m for m, _ in to_sub] == ["a", "b"]  # capped at 2
+    assert to_unsub == []
+
+
+def test_plan_subscriptions_drops_expired_and_skips_active() -> None:
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=timezone.utc)
+    past = now - timedelta(seconds=1)
+    future = now + timedelta(minutes=5)
+    subscribed = {"old": past, "active": future}
+    candidates = [("active", future), ("new", future)]
+
+    to_sub, to_unsub = plan_subscriptions(now, subscribed, candidates, max_watched=2)
+
+    assert to_unsub == ["old"]
+    # "active" already watched (skipped); "old" freed a slot for "new".
+    assert [m for m, _ in to_sub] == ["new"]
+
+
+def test_plan_subscriptions_skips_already_expired_candidates() -> None:
+    now = datetime(2026, 6, 20, 12, 0, tzinfo=timezone.utc)
+    expired = now - timedelta(seconds=1)
+    to_sub, _ = plan_subscriptions(now, {}, [("dead", expired)], max_watched=5)
+    assert to_sub == []
 
 
 def test_trade_event_to_normalized() -> None:

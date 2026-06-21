@@ -83,6 +83,8 @@ Weekly:
 ## Related Notes
 
 - [[Welcome]] — Vault index
+- [[Claude_State]] — Current build status (what's done, what's next)
+- [[Claude_Skill]] — Build session templates for each module
 - [[Architecture_Overview]] — Full system map
 - [[Data_Flow]] — Pipeline detail
 - [[Roadmap]] — Phase-by-phase plan

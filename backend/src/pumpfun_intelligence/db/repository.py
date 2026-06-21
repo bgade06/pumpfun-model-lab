@@ -9,13 +9,9 @@ class EventRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def add(self, event: NormalizedEvent) -> TokenEvent:
-        if event.mint and event.event_type is EventType.NEW_TOKEN:
-            await self._upsert_new_token(event)
-        elif event.mint and event.event_type is EventType.MIGRATION:
-            await self._mark_migrated(event)
-
-        record = TokenEvent(
+    @staticmethod
+    def _build_record(event: NormalizedEvent) -> TokenEvent:
+        return TokenEvent(
             mint=event.mint,
             event_type=event.event_type.value,
             wallet=event.wallet,
@@ -30,10 +26,29 @@ class EventRepository:
             received_at=event.received_at,
             raw_payload=event.raw_payload,
         )
+
+    async def add(self, event: NormalizedEvent) -> TokenEvent:
+        if event.mint and event.event_type is EventType.NEW_TOKEN:
+            await self._upsert_new_token(event)
+        elif event.mint and event.event_type is EventType.MIGRATION:
+            await self._mark_migrated(event)
+
+        record = self._build_record(event)
         self.session.add(record)
         await self.session.commit()
         await self.session.refresh(record)
         return record
+
+    async def add_trade_events(self, events: list[NormalizedEvent]) -> int:
+        """Bulk-insert trade events in a single commit.
+
+        Trades carry no token/outcome side effects, so the firehose can be stored
+        far more cheaply than one commit per event.
+        """
+        records = [self._build_record(event) for event in events]
+        self.session.add_all(records)
+        await self.session.commit()
+        return len(records)
 
     async def _upsert_new_token(self, event: NormalizedEvent) -> None:
         statement = insert(Token).values(
