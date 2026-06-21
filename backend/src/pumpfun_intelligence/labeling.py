@@ -146,15 +146,18 @@ async def finalize_due_outcomes(
     current_time = now or datetime.now(timezone.utc)
     cutoff = current_time - timedelta(seconds=horizon_seconds)
 
-    existing_result = await session.execute(select(Outcome.mint))
-    existing = {row[0] for row in existing_result.all()}
-
+    # Only fetch mature/migrated tokens that do NOT yet have an outcome. Excluding
+    # finalized tokens in SQL keeps this bounded as the tokens table grows (instead
+    # of loading every token older than the horizon every cycle).
     candidate_result = await session.execute(
-        select(Token).where(
-            (Token.migrated.is_(True)) | (Token.first_seen_at <= cutoff)
+        select(Token)
+        .outerjoin(Outcome, Outcome.mint == Token.mint)
+        .where(
+            Outcome.mint.is_(None),
+            (Token.migrated.is_(True)) | (Token.first_seen_at <= cutoff),
         )
     )
-    candidates = [token for token in candidate_result.scalars().all() if token.mint not in existing]
+    candidates = list(candidate_result.scalars().all())
     if not candidates:
         return 0
 

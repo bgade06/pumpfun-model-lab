@@ -19,6 +19,9 @@ from pumpfun_intelligence.wallets import score_creator_wallet, score_trader_wall
 
 # A buy this soon after a token's first sighting counts as an "early entry".
 TRADER_EARLY_WINDOW_SECONDS = 60
+# Trader scoring only looks at recent activity: keeps the group-by bounded as the
+# trade table grows, and reflects a wallet's *current* behavior.
+TRADER_LOOKBACK = timedelta(days=7)
 
 # Training the baseline is cheap but not free; cache the evaluation briefly so the
 # auto-refreshing dashboard does not retrain on every poll.
@@ -240,12 +243,16 @@ async def _trader_profiles(
     wallets: Optional[list[str]] = None,
     min_tokens: int = 1,
     limit: int = 300,
+    since: Optional[datetime] = None,
 ) -> list[dict[str, object]]:
     """Aggregate per-wallet trading stats and attach a smart-money score.
 
     When ``wallets`` is given, only those wallets are profiled (e.g. the traders
-    of one token); otherwise all trading wallets are ranked.
+    of one token); otherwise all trading wallets are ranked. Activity is limited
+    to a recent lookback so the aggregation stays bounded as the table grows.
     """
+    if since is None:
+        since = datetime.now(timezone.utc) - TRADER_LOOKBACK
     buy = TokenEvent.side == "buy"
     early = buy & (
         TokenEvent.event_timestamp
@@ -264,7 +271,11 @@ async def _trader_profiles(
         )
         .join(Token, Token.mint == TokenEvent.mint)
         .outerjoin(Outcome, Outcome.mint == TokenEvent.mint)
-        .where(TokenEvent.event_type == "trade", TokenEvent.wallet.is_not(None))
+        .where(
+            TokenEvent.event_type == "trade",
+            TokenEvent.wallet.is_not(None),
+            TokenEvent.event_timestamp >= since,
+        )
         .group_by(TokenEvent.wallet)
         .having(tokens_traded >= min_tokens)
         .order_by(tokens_traded.desc())
