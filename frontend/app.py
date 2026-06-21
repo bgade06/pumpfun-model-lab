@@ -293,6 +293,31 @@ def render_wallet_intelligence() -> None:
     for column, (band, count) in zip(band_cols, sorted(bands.items())):
         column.metric(band.replace("_", " "), count)
 
+    st.divider()
+    st.subheader("Smart-money & sniper traders")
+    st.caption(
+        "Trading wallets ranked by how often their early buys graduate, vs how often "
+        "they dump. High rug score = sniper/dump behavior."
+    )
+    traders: List[Dict[str, Any]] = safe_api_get("/wallet/traders?limit=50&min_tokens=3", [])
+    if not traders:
+        st.info("No trader wallets with enough history yet — accrues as trades stream in.")
+    else:
+        trader_rows = [
+            {
+                "Wallet": t.get("wallet"),
+                "Band": str(t.get("band", "—")).replace("_", " "),
+                "Smart score": t.get("smart_money_score", 0),
+                "Rug score": t.get("rug_score", 0),
+                "Tokens": t.get("tokens_traded", 0),
+                "Winners": t.get("winners_bought", 0),
+                "Early entries": t.get("early_entries", 0),
+                "Dumps": t.get("dumps", 0),
+            }
+            for t in traders
+        ]
+        st.dataframe(trader_rows, use_container_width=True, hide_index=True)
+
     wallet_by_address = {str(creator["wallet"]): creator for creator in creators}
     wallet_options = list(wallet_by_address)
     remembered_wallet = st.session_state.get("remembered_creator_wallet")

@@ -1,8 +1,9 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import case, distinct, func, select
 
 from pumpfun_intelligence.db.models import Outcome, Token, TokenEvent, TokenFeature
 from pumpfun_intelligence.events import EventType
@@ -14,7 +15,10 @@ from pumpfun_intelligence.modeling import (
 from pumpfun_intelligence.paper_trading import DEFAULT_CONFIG
 from pumpfun_intelligence.screening import assess_structural_risk
 from pumpfun_intelligence.token_state import aggregate_trades, compute_live_token_state
-from pumpfun_intelligence.wallets import score_creator_wallet
+from pumpfun_intelligence.wallets import score_creator_wallet, score_trader_wallet
+
+# A buy this soon after a token's first sighting counts as an "early entry".
+TRADER_EARLY_WINDOW_SECONDS = 60
 
 # Training the baseline is cheap but not free; cache the evaluation briefly so the
 # auto-refreshing dashboard does not retrain on every poll.
@@ -175,6 +179,33 @@ async def token_state(request: Request, mint: str) -> dict[str, object]:
     }
 
 
+@router.get("/tokens/{mint}/traders")
+async def token_traders(request: Request, mint: str) -> dict[str, object]:
+    """Who is trading this token, and are they smart money or snipers?"""
+    async with request.app.state.database.sessions() as session:
+        if await session.get(Token, mint) is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="token not found")
+        wallet_rows = await session.execute(
+            select(distinct(TokenEvent.wallet)).where(
+                TokenEvent.mint == mint,
+                TokenEvent.event_type == "trade",
+                TokenEvent.wallet.is_not(None),
+            )
+        )
+        wallets = [row[0] for row in wallet_rows.all()]
+        profiles = await _trader_profiles(session, wallets=wallets, min_tokens=1, limit=500)
+
+    smart = sum(1 for p in profiles if p["band"] in ("smart_money", "profitable"))
+    snipers = sum(1 for p in profiles if p["band"] == "dumper")
+    return {
+        "mint": mint,
+        "trader_count": len(profiles),
+        "smart_money_wallets": smart,
+        "sniper_wallets": snipers,
+        "traders": profiles[:50],
+    }
+
+
 @router.get("/wallet/creators")
 async def creator_wallets(
     request: Request,
@@ -201,6 +232,91 @@ async def creator_wallets(
         rows = result.all()
 
     return [creator_summary(row) for row in rows]
+
+
+async def _trader_profiles(
+    session,
+    *,
+    wallets: Optional[list[str]] = None,
+    min_tokens: int = 1,
+    limit: int = 300,
+) -> list[dict[str, object]]:
+    """Aggregate per-wallet trading stats and attach a smart-money score.
+
+    When ``wallets`` is given, only those wallets are profiled (e.g. the traders
+    of one token); otherwise all trading wallets are ranked.
+    """
+    buy = TokenEvent.side == "buy"
+    early = buy & (
+        TokenEvent.event_timestamp
+        <= Token.first_seen_at + timedelta(seconds=TRADER_EARLY_WINDOW_SECONDS)
+    )
+    tokens_traded = func.count(distinct(TokenEvent.mint))
+
+    statement = (
+        select(
+            TokenEvent.wallet,
+            tokens_traded.label("tokens_traded"),
+            func.count(distinct(case((buy & Outcome.graduated.is_(True), TokenEvent.mint))))
+            .label("winners_bought"),
+            func.count(distinct(case((early, TokenEvent.mint)))).label("early_entries"),
+            func.count(distinct(case((TokenEvent.side == "sell", TokenEvent.mint)))).label("dumps"),
+        )
+        .join(Token, Token.mint == TokenEvent.mint)
+        .outerjoin(Outcome, Outcome.mint == TokenEvent.mint)
+        .where(TokenEvent.event_type == "trade", TokenEvent.wallet.is_not(None))
+        .group_by(TokenEvent.wallet)
+        .having(tokens_traded >= min_tokens)
+        .order_by(tokens_traded.desc())
+        .limit(limit)
+    )
+    if wallets is not None:
+        if not wallets:
+            return []
+        statement = statement.where(TokenEvent.wallet.in_(wallets))
+
+    rows = (await session.execute(statement)).all()
+
+    profiles = []
+    for row in rows:
+        reputation = score_trader_wallet(
+            tokens_traded=int(row.tokens_traded),
+            winners_bought=int(row.winners_bought),
+            early_entries=int(row.early_entries),
+            dumps=int(row.dumps),
+        )
+        profiles.append(
+            {
+                "wallet": row.wallet,
+                "tokens_traded": int(row.tokens_traded),
+                "winners_bought": int(row.winners_bought),
+                "early_entries": int(row.early_entries),
+                "dumps": int(row.dumps),
+                "smart_money_score": reputation.smart_money_score,
+                "rug_score": reputation.rug_score,
+                "band": reputation.band,
+                "reasons": reputation.reasons,
+            }
+        )
+    profiles.sort(
+        key=lambda item: (item["smart_money_score"], item["tokens_traded"]), reverse=True
+    )
+    return profiles
+
+
+@router.get("/wallet/traders")
+async def trader_wallets(
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
+    min_tokens: int = Query(default=3, ge=1, le=50),
+) -> list[dict[str, object]]:
+    """Smart-money ranking of trading wallets from their buy/sell history.
+
+    Declared before /wallet/{address} so the static path is not shadowed.
+    """
+    async with request.app.state.database.sessions() as session:
+        profiles = await _trader_profiles(session, min_tokens=min_tokens, limit=limit * 3)
+    return profiles[:limit]
 
 
 @router.get("/wallet/{address}")
