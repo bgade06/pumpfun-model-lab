@@ -13,6 +13,7 @@ from pumpfun_intelligence.ingestion.pumpportal import PumpPortalIngestor
 from pumpfun_intelligence.ingestion.solana_rpc import SelectiveTradeIngestor
 from pumpfun_intelligence.labeling import finalize_due_outcomes, run_outcome_scheduler
 from pumpfun_intelligence.logging import configure_logging
+from pumpfun_intelligence.modeling import run_model_eval_scheduler
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -29,6 +30,7 @@ async def lifespan(app: FastAPI):
     app.state.ingestion_task = None
     app.state.feature_task = None
     app.state.outcome_task = None
+    app.state.model_eval_task = None
     app.state.rpc_ingestor = None
     app.state.rpc_ingestion_task = None
     app.state.rpc_feed_health = FeedHealth()
@@ -44,6 +46,9 @@ async def lifespan(app: FastAPI):
     )
     app.state.outcome_task = asyncio.create_task(
         run_outcome_scheduler(database, horizon_seconds=horizon), name="outcome-scheduler"
+    )
+    app.state.model_eval_task = asyncio.create_task(
+        run_model_eval_scheduler(database), name="model-eval-scheduler"
     )
     if settings.ingestion_enabled:
         ingestor = PumpPortalIngestor(settings, database, health)
@@ -79,6 +84,10 @@ async def lifespan(app: FastAPI):
             app.state.outcome_task.cancel()
             with suppress(asyncio.CancelledError):
                 await app.state.outcome_task
+        if app.state.model_eval_task:
+            app.state.model_eval_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await app.state.model_eval_task
         await database.close()
 
 

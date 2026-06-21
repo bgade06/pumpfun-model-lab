@@ -83,3 +83,24 @@ class Outcome(Base):
     return_5x: Mapped[Optional[bool]] = mapped_column(Boolean)
     return_10x: Mapped[Optional[bool]] = mapped_column(Boolean)
     label_finalized_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ModelEvaluation(Base):
+    """A periodic snapshot of the graduation model's measured edge over time."""
+
+    __tablename__ = "model_evaluations"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    model_version: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    samples: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    train_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    test_size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    positive_labels: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    test_base_rate: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 10))
+    test_auc: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 10))
+    top_bucket_lift: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 6))
+    report: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)

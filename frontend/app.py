@@ -8,6 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+import pandas as pd
 import streamlit as st
 
 API_URL = os.getenv("PUMPFUN_API_URL", "http://127.0.0.1:8000").rstrip("/")
@@ -525,6 +526,39 @@ def render_model_readiness() -> None:
             use_container_width=True,
             hide_index=True,
         )
+
+    st.divider()
+    st.subheader("Edge over time")
+    st.caption(
+        "Periodic retrain snapshots. Watch AUC and top-bucket lift as positive labels "
+        "accumulate — edge is real once these hold up at a meaningful positive count."
+    )
+    history: List[Dict[str, Any]] = safe_api_get("/model/history?limit=500", [])
+    trained = [h for h in history if h.get("status") == "trained" and h.get("test_auc") is not None]
+    if len(trained) < 2:
+        st.info(
+            f"Collecting snapshots ({len(history)} so far). The trend appears once a few "
+            "retrains have run — leave the system collecting."
+        )
+    else:
+        frame = pd.DataFrame(
+            [
+                {
+                    "time": h["computed_at"],
+                    "Test AUC": h.get("test_auc"),
+                    "Top-bucket lift": h.get("top_bucket_lift"),
+                    "Positive labels": h.get("positive_labels"),
+                }
+                for h in trained
+            ]
+        ).set_index("time")
+        st.line_chart(frame[["Test AUC", "Top-bucket lift"]])
+        st.line_chart(frame[["Positive labels"]])
+        latest = trained[-1]
+        cols = st.columns(3)
+        cols[0].metric("Latest AUC", f"{latest.get('test_auc') or 0:.3f}")
+        cols[1].metric("Latest lift", f"{latest.get('top_bucket_lift') or 0:.2f}×")
+        cols[2].metric("Positive labels", latest.get("positive_labels", 0))
 
 
 render_dashboard()

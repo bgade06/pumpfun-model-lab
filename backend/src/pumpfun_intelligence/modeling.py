@@ -1,12 +1,20 @@
+import asyncio
+import logging
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pumpfun_intelligence.db.models import Outcome, TokenFeature
+from pumpfun_intelligence.db.models import ModelEvaluation, Outcome, TokenFeature
+from pumpfun_intelligence.db.session import Database
+
+logger = logging.getLogger(__name__)
+
+MODEL_VERSION = "logistic_baseline_v0"
 
 # Numeric and boolean feature columns pulled out of the TokenFeature JSON blob.
 # Missing values (e.g. trade signals before ingestion is on) default to 0.
@@ -299,3 +307,57 @@ async def build_training_rows(
         )
         for mint, (features, computed_at) in chosen.items()
     ]
+
+
+def _to_decimal(value: Any) -> Optional[Decimal]:
+    return Decimal(str(value)) if value is not None else None
+
+
+async def record_model_evaluation(session: AsyncSession) -> dict[str, Any]:
+    """Train + evaluate on current data and persist a snapshot of the model's edge.
+
+    Snapshots accumulate so we can watch AUC / lift / positive-count develop over
+    days of collection and know when the model crosses from noise into real signal.
+    """
+    rows = await build_training_rows(session)
+    report = await asyncio.to_thread(train_and_evaluate_graduation_model, rows)
+    positives = sum(row.label for row in rows)
+
+    snapshot = ModelEvaluation(
+        computed_at=datetime.now(timezone.utc),
+        model_version=MODEL_VERSION,
+        status=str(report.get("status", "unknown")),
+        samples=int(report.get("samples", 0)),
+        train_size=int(report.get("train_size", 0)),
+        test_size=int(report.get("test_size", 0)),
+        positive_labels=positives,
+        test_base_rate=_to_decimal(report.get("test_base_rate")),
+        test_auc=_to_decimal(report.get("test_auc")),
+        top_bucket_lift=_to_decimal(report.get("top_bucket_lift_vs_base")),
+        report=report,
+    )
+    session.add(snapshot)
+    await session.commit()
+    report["positive_labels"] = positives
+    return report
+
+
+async def run_model_eval_scheduler(
+    database: Database, interval_seconds: float = 1800
+) -> None:
+    while True:
+        try:
+            async with database.sessions() as session:
+                report = await record_model_evaluation(session)
+                logger.info(
+                    "model snapshot: status=%s positives=%s auc=%s lift=%s",
+                    report.get("status"),
+                    report.get("positive_labels"),
+                    report.get("test_auc"),
+                    report.get("top_bucket_lift_vs_base"),
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("model evaluation snapshot failed")
+        await asyncio.sleep(interval_seconds)

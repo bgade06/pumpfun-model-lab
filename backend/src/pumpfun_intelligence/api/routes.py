@@ -5,7 +5,13 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import case, distinct, func, select
 
-from pumpfun_intelligence.db.models import Outcome, Token, TokenEvent, TokenFeature
+from pumpfun_intelligence.db.models import (
+    ModelEvaluation,
+    Outcome,
+    Token,
+    TokenEvent,
+    TokenFeature,
+)
 from pumpfun_intelligence.events import EventType
 from pumpfun_intelligence.modeling import (
     build_training_rows,
@@ -590,6 +596,38 @@ async def model_evaluation(request: Request) -> dict[str, object]:
     report["computed_at"] = now.isoformat()
     state.model_evaluation_cache = {"computed_at": now, "report": report}
     return report
+
+
+@router.get("/model/history")
+async def model_history(
+    request: Request,
+    limit: int = Query(default=300, ge=1, le=2000),
+) -> list[dict[str, object]]:
+    """Chronological snapshots of the graduation model's measured edge over time."""
+    async with request.app.state.database.sessions() as session:
+        result = await session.execute(
+            select(ModelEvaluation).order_by(ModelEvaluation.computed_at.desc()).limit(limit)
+        )
+        snapshots = list(result.scalars().all())
+
+    snapshots.reverse()
+    return [
+        {
+            "computed_at": snapshot.computed_at,
+            "status": snapshot.status,
+            "samples": snapshot.samples,
+            "positive_labels": snapshot.positive_labels,
+            "test_size": snapshot.test_size,
+            "test_base_rate": float(snapshot.test_base_rate)
+            if snapshot.test_base_rate is not None
+            else None,
+            "test_auc": float(snapshot.test_auc) if snapshot.test_auc is not None else None,
+            "top_bucket_lift": float(snapshot.top_bucket_lift)
+            if snapshot.top_bucket_lift is not None
+            else None,
+        }
+        for snapshot in snapshots
+    ]
 
 
 @router.get("/paper/strategy")
