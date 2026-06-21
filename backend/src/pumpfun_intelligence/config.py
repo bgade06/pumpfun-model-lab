@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     # (vs subscribing to the whole program firehose).
     trade_watch_window_seconds: float = Field(default=480, gt=0)  # 8 minutes
     max_watched_tokens: int = Field(default=150, gt=0)
+    # Delete raw trade events older than this to bound disk growth (features and
+    # labels are already derived by then). 0 disables pruning. Must exceed the
+    # trader scoring lookback (7d) so recent behavior is preserved.
+    trade_event_retention_days: int = Field(default=30, ge=0)
     # A non-migrated token observed for at least this long is labeled as not
     # graduating. Pump.fun tokens that graduate almost always do so well within
     # this window; tune as more outcome data accumulates.

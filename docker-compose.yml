@@ -1,0 +1,59 @@
+# Full-stack deployment (collector + DB + dashboard) for an always-on host.
+# Ports bind to localhost only — reach the dashboard via an SSH tunnel, nothing
+# is exposed publicly. For local dev of just the DB, use backend/docker-compose.yml.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pumpfun
+      POSTGRES_USER: pumpfun
+      POSTGRES_PASSWORD: pumpfun
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pumpfun -d pumpfun"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file:
+      - ./backend/.env
+    environment:
+      # Point at the compose service hosts (override whatever .env has for local).
+      DATABASE_URL: postgresql+asyncpg://pumpfun:pumpfun@postgres:5432/pumpfun
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    environment:
+      PUMPFUN_API_URL: http://backend:8000
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:8501:8501"
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:

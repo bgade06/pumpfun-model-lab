@@ -9,6 +9,7 @@ description = "Paper-trading-first Pump.fun and Solana market intelligence servi
 readme = "README.md"
 requires-python = ">=3.9"
 dependencies = [
+  "alembic>=1.13,<2",
   "asyncpg>=0.29,<1",
   "fastapi>=0.115,<1",
   "pydantic>=2.9,<3",
@@ -20,7 +21,6 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "alembic>=1.13,<2",
   "httpx>=0.27,<1",
   "pytest>=8,<9",
   "pytest-asyncio>=0.24,<1",

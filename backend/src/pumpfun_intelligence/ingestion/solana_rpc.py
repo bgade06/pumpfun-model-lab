@@ -179,7 +179,9 @@ def trade_event_to_normalized(
         market_cap_sol=event["market_cap_sol"],
         bonding_curve_progress=event["bonding_curve_progress"],
         tx_signature=signature,
-        raw_payload={"signature": signature, **{k: str(v) for k, v in event.items()}},
+        # Everything decoded is already in typed columns, so we don't duplicate it
+        # in raw_payload — at firehose scale that JSONB blob is the bulk of the DB.
+        raw_payload={},
     )
 
 

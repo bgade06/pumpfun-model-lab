@@ -13,6 +13,7 @@ from pumpfun_intelligence.ingestion.pumpportal import PumpPortalIngestor
 from pumpfun_intelligence.ingestion.solana_rpc import SelectiveTradeIngestor
 from pumpfun_intelligence.labeling import finalize_due_outcomes, run_outcome_scheduler
 from pumpfun_intelligence.logging import configure_logging
+from pumpfun_intelligence.maintenance import run_maintenance_scheduler
 from pumpfun_intelligence.modeling import run_model_eval_scheduler
 
 settings = get_settings()
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI):
     app.state.feature_task = None
     app.state.outcome_task = None
     app.state.model_eval_task = None
+    app.state.maintenance_task = None
     app.state.rpc_ingestor = None
     app.state.rpc_ingestion_task = None
     app.state.rpc_feed_health = FeedHealth()
@@ -49,6 +51,10 @@ async def lifespan(app: FastAPI):
     )
     app.state.model_eval_task = asyncio.create_task(
         run_model_eval_scheduler(database), name="model-eval-scheduler"
+    )
+    app.state.maintenance_task = asyncio.create_task(
+        run_maintenance_scheduler(database, settings.trade_event_retention_days),
+        name="maintenance-scheduler",
     )
     if settings.ingestion_enabled:
         ingestor = PumpPortalIngestor(settings, database, health)
@@ -88,6 +94,10 @@ async def lifespan(app: FastAPI):
             app.state.model_eval_task.cancel()
             with suppress(asyncio.CancelledError):
                 await app.state.model_eval_task
+        if app.state.maintenance_task:
+            app.state.maintenance_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await app.state.maintenance_task
         await database.close()
 
 
