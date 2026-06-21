@@ -132,33 +132,47 @@ async def generate_due_feature_rows(
     )
     existing = {(row.mint, row.feature_window_seconds) for row in existing_result.all()}
 
-    # Preload trades grouped by mint. Trade ingestion is off by default, so this is
-    # usually empty and the payload falls back to structural-only signals.
+    # Group launches by creator once (avoids an O(n^2) scan per token).
+    tokens_by_creator: dict[Optional[str], list[Token]] = defaultdict(list)
+    for token in tokens:
+        tokens_by_creator[token.creator_wallet].append(token)
+
+    # Only tokens with a due, not-yet-computed window need trade data. This keeps
+    # each cycle cheap: we never load the full (now huge) trade table into memory.
+    due_by_mint: dict[str, list[tuple[Token, int, datetime]]] = defaultdict(list)
+    for token in tokens:
+        for window in FEATURE_WINDOWS:
+            snapshot_time = token.first_seen_at + timedelta(seconds=window)
+            if snapshot_time <= current_time and (token.mint, window) not in existing:
+                due_by_mint[token.mint].append((token, window, snapshot_time))
+    if not due_by_mint:
+        return 0
+
     trades_by_mint: dict[str, list[TokenEvent]] = defaultdict(list)
     trade_result = await session.execute(
         select(TokenEvent)
-        .where(TokenEvent.event_type == EventType.TRADE.value)
+        .where(
+            TokenEvent.event_type == EventType.TRADE.value,
+            TokenEvent.mint.in_(list(due_by_mint.keys())),
+        )
         .order_by(TokenEvent.mint, TokenEvent.event_timestamp.asc())
     )
     for trade in trade_result.scalars().all():
         if trade.mint:
             trades_by_mint[trade.mint].append(trade)
-    created = 0
 
-    for token in tokens:
+    created = 0
+    for index, (mint, items) in enumerate(due_by_mint.items()):
+        owner = items[0][0]
         creator_history = [
             candidate
-            for candidate in tokens
-            if candidate.creator_wallet == token.creator_wallet
-            and candidate.first_seen_at < token.first_seen_at
+            for candidate in tokens_by_creator.get(owner.creator_wallet, [])
+            if candidate.first_seen_at < owner.first_seen_at
         ]
         prior_launches = len(creator_history)
-        token_trades = trades_by_mint.get(token.mint, [])
+        token_trades = trades_by_mint.get(mint, [])
 
-        for window in FEATURE_WINDOWS:
-            snapshot_time = token.first_seen_at + timedelta(seconds=window)
-            if snapshot_time > current_time or (token.mint, window) in existing:
-                continue
+        for token, window, snapshot_time in items:
             prior_graduates = sum(
                 1
                 for candidate in creator_history
@@ -187,8 +201,10 @@ async def generate_due_feature_rows(
                     model_version="enriched_v1" if trade_state.has_trades else "structural_v0",
                 )
             )
-            existing.add((token.mint, window))
             created += 1
+        # Yield so a large backfill never starves the event loop.
+        if index % 50 == 0:
+            await asyncio.sleep(0)
 
     if created:
         await session.commit()

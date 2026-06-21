@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -56,10 +57,13 @@ def api_get(path: str, timeout: float = 4) -> Any:
         return json.loads(response.read().decode("utf-8"))
 
 
-def safe_api_get(path: str, fallback: Any, timeout: float = 4) -> Any:
+def safe_api_get(path: str, fallback: Any, timeout: float = 6) -> Any:
+    # socket.timeout is distinct from TimeoutError on Python 3.9; OSError covers
+    # connection refused while the backend restarts. A transient failure should
+    # show "offline" and recover on the next refresh, never crash the page.
     try:
         return api_get(path, timeout=timeout)
-    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError):
+    except (HTTPError, URLError, TimeoutError, socket.timeout, OSError, json.JSONDecodeError):
         return fallback
 
 
