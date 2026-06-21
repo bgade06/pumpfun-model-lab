@@ -304,6 +304,22 @@ async def _trader_profiles(
     return profiles
 
 
+async def _sniper_wallets(state, session, ttl_seconds: int = 120) -> set:
+    """Cached set of wallets that behave like snipers/dumpers (band 'dumper').
+
+    Recomputed at most every ``ttl_seconds`` since the global aggregation is not
+    free and the auto-refreshing dashboard polls frequently.
+    """
+    now = datetime.now(timezone.utc)
+    cached = getattr(state, "sniper_cache", None)
+    if cached and (now - cached["at"]).total_seconds() < ttl_seconds:
+        return cached["wallets"]
+    profiles = await _trader_profiles(session, min_tokens=5, limit=2000)
+    wallets = {p["wallet"] for p in profiles if p["band"] == "dumper"}
+    state.sniper_cache = {"at": now, "wallets": wallets}
+    return wallets
+
+
 @router.get("/wallet/traders")
 async def trader_wallets(
     request: Request,
@@ -447,16 +463,22 @@ async def research_queue(
                 if trade.mint:
                     trades_by_mint.setdefault(trade.mint, []).append(trade)
 
+        sniper_wallets = await _sniper_wallets(request.app.state, session)
+
     queue = []
     for token in tokens:
         creator = creators.get(token.creator_wallet)
         if creator is None:
             continue
         span = (creator.last_seen_at - creator.first_seen_at).total_seconds()
+        token_trades = trades_by_mint.get(token.mint, [])
         trade_state = aggregate_trades(
-            trades_by_mint.get(token.mint, []),
+            token_trades,
             creator_wallet=token.creator_wallet,
             initial_market_cap_sol=token.initial_market_cap_sol,
+        )
+        sniper_buyers = len(
+            {t.wallet for t in token_trades if t.side == "buy" and t.wallet in sniper_wallets}
         )
         assessment = assess_structural_risk(
             creator_launch_count=int(creator.launch_count),
@@ -491,6 +513,8 @@ async def research_queue(
                 "top_holder_share": trade_state.top_holder_share,
                 "net_sol_flow": float(trade_state.net_sol_flow),
                 "creator_sold": trade_state.creator_sold,
+                "sniper_buyers": sniper_buyers,
+                "sniper_dominated": sniper_buyers >= 3,
             }
         )
 

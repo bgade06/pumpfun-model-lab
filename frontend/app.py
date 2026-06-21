@@ -408,6 +408,7 @@ def render_research_queue() -> None:
             "Holders": item.get("estimated_holders", 0),
             "Net SOL": item.get("net_sol_flow", 0),
             "Dev sold": item.get("creator_sold", False),
+            "Snipers": item.get("sniper_buyers", 0),
             "Creator launches": item.get("creator_launch_count", 0),
             "Creator graduates": item.get("creator_graduated_count", 0),
             "Why": "; ".join(item.get("reasons", [])),
