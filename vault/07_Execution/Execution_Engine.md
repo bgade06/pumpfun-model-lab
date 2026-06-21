@@ -92,3 +92,15 @@ After entry, monitor:
 - Sell pressure.
 - Migration status.
 - Stop-loss conditions.
+
+---
+
+## Related Notes
+
+- [[Risk_Rules]] — Hard limits this engine enforces
+- [[Architecture_Overview]] — Execution module in full system
+- [[Data_Flow]] — Real-time data this engine consumes
+- [[Prompt_05_Paper_Trading]] — Build prompt for paper trading mode
+- [[Database_Schema]] — trade_decisions table
+- [[Security_Checklist]] — Key and wallet safety during execution
+- [[MVP_Spec]] — Alert format for alert-only mode

@@ -72,3 +72,15 @@ Worse:
 - Do not follow unknown Telegram calls blindly.
 - Do not trust fake volume.
 - Do not assume low market cap means cheap.
+
+---
+
+## Related Notes
+
+- [[00_START_HERE]] — Mission and core thesis
+- [[Signal_Library]] — Full signal breakdown by category
+- [[Wallet_Graph_AI]] — Wallet graph intelligence
+- [[LLM_Narrative_Engine]] — Narrative velocity scoring
+- [[Model_Strategy]] — How thesis becomes ML predictions
+- [[Architecture_Overview]] — System that executes this thesis
+- [[Risk_Rules]] — What we avoid in practice

@@ -23,3 +23,14 @@ def test_api_key_is_added_to_feed_url() -> None:
     settings = Settings(pumpportal_api_key="secret")
 
     assert settings.pumpportal_feed_url().endswith("?api-key=secret")
+
+
+def test_solana_rpc_url_defaults_to_public() -> None:
+    settings = Settings()
+    assert settings.solana_rpc_url() == settings.solana_rpc_ws_url
+
+
+def test_helius_key_overrides_rpc_url() -> None:
+    settings = Settings(helius_api_key="abc123", solana_rpc_ws_url="wss://example.com")
+    url = settings.solana_rpc_url()
+    assert url == "wss://mainnet.helius-rpc.com/?api-key=abc123"

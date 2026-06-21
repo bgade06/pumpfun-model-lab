@@ -150,3 +150,16 @@ CREATE INDEX idx_decisions_time ON trade_decisions (decision_time);
 - Do not overwrite old feature rows; model versions matter.
 - Always separate raw events from derived features.
 - Use outcome labels to train and evaluate models.
+
+---
+
+## Related Notes
+
+- [[Architecture_Overview]] — How these tables fit the full system
+- [[Data_Flow]] — What events populate these tables
+- [[API_Options]] — Data sources that feed ingestion
+- [[Prompt_01_Data_Ingestion]] — Build prompt for ingestion layer
+- [[Prompt_02_Wallet_Intelligence]] — Wallet table usage
+- [[Prompt_03_Feature_Engine]] — Feature table population
+- [[Prompt_04_Modeling]] — How outcome labels train models
+- [[Model_Strategy]] — Model output stored in token_features

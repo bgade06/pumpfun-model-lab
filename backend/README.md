@@ -25,8 +25,14 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e '.[dev]'
 docker compose up -d
+alembic upgrade head
 uvicorn pumpfun_intelligence.main:app --reload
 ```
+
+The database schema is managed by Alembic, not created at startup. Run
+`alembic upgrade head` after `docker compose up -d`, and again after pulling
+changes that add migrations. Create a new migration with
+`alembic revision --autogenerate -m "describe change"`.
 
 Ingestion defaults to off so local development does not contact an external feed
 unexpectedly. Set `INGESTION_ENABLED=true` in `.env` to start it. Trade streaming is separately

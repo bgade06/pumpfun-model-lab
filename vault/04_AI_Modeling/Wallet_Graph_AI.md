@@ -95,3 +95,14 @@ Later:
 - Node2Vec.
 - Graph embeddings.
 - Temporal graph models.
+
+---
+
+## Related Notes
+
+- [[Model_Strategy]] — How graph features feed the ML model
+- [[Signal_Library]] — Creator and buyer signal categories
+- [[Market_Thesis]] — Wallet intelligence as primary edge
+- [[Database_Schema]] — wallets and wallet_token_positions tables
+- [[Prompt_02_Wallet_Intelligence]] — Build prompt for this module
+- [[Architecture_Overview]] — Wallet Intelligence module in full system

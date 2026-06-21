@@ -7,8 +7,11 @@ from fastapi import FastAPI
 from pumpfun_intelligence.api.routes import router
 from pumpfun_intelligence.config import get_settings
 from pumpfun_intelligence.db.session import Database
+from pumpfun_intelligence.feature_engine import generate_due_feature_rows, run_feature_scheduler
 from pumpfun_intelligence.ingestion.health import FeedHealth
 from pumpfun_intelligence.ingestion.pumpportal import PumpPortalIngestor
+from pumpfun_intelligence.ingestion.solana_rpc import SolanaRpcTradeIngestor
+from pumpfun_intelligence.labeling import finalize_due_outcomes, run_outcome_scheduler
 from pumpfun_intelligence.logging import configure_logging
 
 settings = get_settings()
@@ -24,12 +27,34 @@ async def lifespan(app: FastAPI):
     app.state.feed_health = health
     app.state.ingestor = None
     app.state.ingestion_task = None
+    app.state.feature_task = None
+    app.state.outcome_task = None
+    app.state.rpc_ingestor = None
+    app.state.rpc_ingestion_task = None
+    app.state.rpc_feed_health = FeedHealth()
 
-    await database.create_schema()
+    horizon = settings.graduation_label_horizon_seconds
+    # Schema is managed by Alembic; run `alembic upgrade head` before starting.
+    async with database.sessions() as session:
+        await finalize_due_outcomes(session, horizon_seconds=horizon)
+    async with database.sessions() as session:
+        await generate_due_feature_rows(session, generation_mode="historical_backfill")
+    app.state.feature_task = asyncio.create_task(
+        run_feature_scheduler(database), name="feature-scheduler"
+    )
+    app.state.outcome_task = asyncio.create_task(
+        run_outcome_scheduler(database, horizon_seconds=horizon), name="outcome-scheduler"
+    )
     if settings.ingestion_enabled:
         ingestor = PumpPortalIngestor(settings, database, health)
         app.state.ingestor = ingestor
         app.state.ingestion_task = asyncio.create_task(ingestor.run(), name="pumpportal-ingestion")
+    if settings.rpc_trade_ingestion_enabled:
+        rpc_ingestor = SolanaRpcTradeIngestor(settings, database, app.state.rpc_feed_health)
+        app.state.rpc_ingestor = rpc_ingestor
+        app.state.rpc_ingestion_task = asyncio.create_task(
+            rpc_ingestor.run(), name="solana-rpc-trade-ingestion"
+        )
 
     try:
         yield
@@ -40,6 +65,20 @@ async def lifespan(app: FastAPI):
             app.state.ingestion_task.cancel()
             with suppress(asyncio.CancelledError):
                 await app.state.ingestion_task
+        if app.state.rpc_ingestor:
+            await app.state.rpc_ingestor.stop()
+        if app.state.rpc_ingestion_task:
+            app.state.rpc_ingestion_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await app.state.rpc_ingestion_task
+        if app.state.feature_task:
+            app.state.feature_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await app.state.feature_task
+        if app.state.outcome_task:
+            app.state.outcome_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await app.state.outcome_task
         await database.close()
 
 

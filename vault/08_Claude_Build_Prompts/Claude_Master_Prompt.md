@@ -46,3 +46,19 @@ Before writing code, produce:
 
 Then start coding milestone 1.
 ```
+
+---
+
+## Related Notes
+
+- [[Architecture_Overview]] — Full system this prompt builds
+- [[Roadmap]] — Phase plan aligned to these modules
+- [[MVP_Spec]] — Scope for the first working version
+- [[Prompt_01_Data_Ingestion]] — Module 1 detailed prompt
+- [[Prompt_02_Wallet_Intelligence]] — Module 2 detailed prompt
+- [[Prompt_03_Feature_Engine]] — Module 3 detailed prompt
+- [[Prompt_04_Modeling]] — Module 4 detailed prompt
+- [[Prompt_05_Paper_Trading]] — Module 5 detailed prompt
+- [[Prompt_06_Dashboard]] — Module 6 detailed prompt
+- [[Database_Schema]] — Data models referenced above
+- [[Security_Checklist]] — Security constraints referenced above

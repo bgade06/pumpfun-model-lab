@@ -139,3 +139,20 @@ Deliverables:
 - Wallet intelligence API.
 - Backtest reports.
 - User accounts.
+
+---
+
+## Related Notes
+
+- [[MVP_Spec]] — Phase 1–2 scope in detail
+- [[00_START_HERE]] — Build order this roadmap expands
+- [[Architecture_Overview]] — Full system being built
+- [[Claude_Master_Prompt]] — Master prompt to start building
+- [[Prompt_01_Data_Ingestion]] — Phase 1 build
+- [[Prompt_02_Wallet_Intelligence]] — Phase 3 build
+- [[Prompt_03_Feature_Engine]] — Phase 4 build
+- [[Prompt_04_Modeling]] — Phase 6 build
+- [[Prompt_05_Paper_Trading]] — Phase 7 build
+- [[Prompt_06_Dashboard]] — Phase 2 build
+- [[Risk_Rules]] — Phase 8 constraints
+- [[Security_Checklist]] — Phase 8 safety

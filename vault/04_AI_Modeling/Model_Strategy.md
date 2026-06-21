@@ -133,3 +133,15 @@ Every feature must be available at the exact decision timestamp.
   ]
 }
 ```
+
+---
+
+## Related Notes
+
+- [[Signal_Library]] — Features this model consumes
+- [[Wallet_Graph_AI]] — Graph features fed into the model
+- [[LLM_Narrative_Engine]] — Narrative features fed into the model
+- [[Database_Schema]] — token_features and outcomes tables
+- [[Prompt_04_Modeling]] — Build prompt to implement this pipeline
+- [[Architecture_Overview]] — ML scoring module in full system
+- [[Market_Thesis]] — Thesis this model tests

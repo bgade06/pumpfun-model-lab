@@ -1,7 +1,7 @@
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pumpfun_intelligence.db.models import Token, TokenEvent
+from pumpfun_intelligence.db.models import Outcome, Token, TokenEvent
 from pumpfun_intelligence.events import EventType, NormalizedEvent
 
 
@@ -23,6 +23,7 @@ class EventRepository:
             token_amount=event.token_amount,
             sol_amount=event.sol_amount,
             market_cap_sol=event.market_cap_sol,
+            bonding_curve_progress=event.bonding_curve_progress,
             tx_signature=event.tx_signature,
             source=event.source,
             event_timestamp=event.chain_timestamp,
@@ -77,3 +78,18 @@ class EventRepository:
             },
         )
         await self.session.execute(statement)
+        outcome_statement = insert(Outcome).values(
+            mint=event.mint,
+            graduated=True,
+            graduated_at=event.chain_timestamp or event.received_at,
+            label_finalized_at=event.received_at,
+        )
+        outcome_statement = outcome_statement.on_conflict_do_update(
+            index_elements=[Outcome.mint],
+            set_={
+                "graduated": True,
+                "graduated_at": event.chain_timestamp or event.received_at,
+                "label_finalized_at": event.received_at,
+            },
+        )
+        await self.session.execute(outcome_statement)

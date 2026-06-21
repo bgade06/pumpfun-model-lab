@@ -1,4 +1,24 @@
-from fastapi import APIRouter, Request, Response, status
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from sqlalchemy import func, select
+
+from pumpfun_intelligence.db.models import Outcome, Token, TokenEvent, TokenFeature
+from pumpfun_intelligence.events import EventType
+from pumpfun_intelligence.modeling import (
+    build_training_rows,
+    dataset_readiness,
+    train_and_evaluate_graduation_model,
+)
+from pumpfun_intelligence.paper_trading import DEFAULT_CONFIG
+from pumpfun_intelligence.screening import assess_structural_risk
+from pumpfun_intelligence.token_state import aggregate_trades, compute_live_token_state
+from pumpfun_intelligence.wallets import score_creator_wallet
+
+# Training the baseline is cheap but not free; cache the evaluation briefly so the
+# auto-refreshing dashboard does not retrain on every poll.
+_MODEL_EVAL_TTL_SECONDS = 60
 
 router = APIRouter()
 
@@ -27,3 +47,416 @@ async def readiness(request: Request, response: Response) -> dict[str, object]:
 @router.get("/feed/status")
 async def feed_status(request: Request) -> dict[str, object]:
     return request.app.state.feed_health.snapshot()
+
+
+@router.get("/dashboard/summary")
+async def dashboard_summary(request: Request) -> dict[str, object]:
+    one_minute_ago = datetime.now(timezone.utc) - timedelta(minutes=1)
+    async with request.app.state.database.sessions() as session:
+        token_count = await session.scalar(select(func.count()).select_from(Token))
+        event_count = await session.scalar(select(func.count()).select_from(TokenEvent))
+        migrated_count = await session.scalar(
+            select(func.count()).select_from(Token).where(Token.migrated.is_(True))
+        )
+        events_last_minute = await session.scalar(
+            select(func.count())
+            .select_from(TokenEvent)
+            .where(TokenEvent.received_at >= one_minute_ago)
+        )
+
+    health = request.app.state.feed_health
+    return {
+        "tokens": token_count or 0,
+        "events": event_count or 0,
+        "migrated_tokens": migrated_count or 0,
+        "events_per_minute": events_last_minute or 0,
+        "feed_connected": health.connected,
+        "last_event_at": health.last_event_at,
+        "ingestion_enabled": request.app.state.settings.ingestion_enabled,
+        "trading_mode": request.app.state.settings.trading_mode,
+    }
+
+
+@router.get("/tokens")
+async def list_tokens(
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[dict[str, object]]:
+    async with request.app.state.database.sessions() as session:
+        result = await session.execute(
+            select(Token).order_by(Token.first_seen_at.desc()).limit(limit)
+        )
+        tokens = result.scalars().all()
+
+    return [
+        {
+            "mint": token.mint,
+            "name": token.name,
+            "symbol": token.symbol,
+            "creator_wallet": token.creator_wallet,
+            "first_seen_at": token.first_seen_at,
+            "initial_market_cap_sol": token.initial_market_cap_sol,
+            "status": token.current_status,
+            "migrated": token.migrated,
+            "migrated_at": token.migrated_at,
+            "amm_pool": token.amm_pool,
+        }
+        for token in tokens
+    ]
+
+
+@router.get("/tokens/{mint}")
+async def token_detail(request: Request, mint: str) -> dict[str, object]:
+    async with request.app.state.database.sessions() as session:
+        token = await session.get(Token, mint)
+        if token is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="token not found")
+
+        result = await session.execute(
+            select(TokenEvent)
+            .where(TokenEvent.mint == mint)
+            .order_by(TokenEvent.received_at.desc())
+            .limit(50)
+        )
+        events = result.scalars().all()
+
+    return {
+        "mint": token.mint,
+        "name": token.name,
+        "symbol": token.symbol,
+        "creator_wallet": token.creator_wallet,
+        "metadata_uri": token.metadata_uri,
+        "bonding_curve_address": token.bonding_curve_address,
+        "first_seen_at": token.first_seen_at,
+        "initial_market_cap_sol": token.initial_market_cap_sol,
+        "status": token.current_status,
+        "migrated": token.migrated,
+        "migrated_at": token.migrated_at,
+        "amm_pool": token.amm_pool,
+        "events": [
+            {
+                "event_type": event.event_type,
+                "side": event.side,
+                "wallet": event.wallet,
+                "sol_amount": event.sol_amount,
+                "market_cap_sol": event.market_cap_sol,
+                "tx_signature": event.tx_signature,
+                "event_timestamp": event.event_timestamp,
+                "received_at": event.received_at,
+                "source": event.source,
+            }
+            for event in events
+        ],
+    }
+
+
+@router.get("/tokens/{mint}/state")
+async def token_state(request: Request, mint: str) -> dict[str, object]:
+    async with request.app.state.database.sessions() as session:
+        token = await session.get(Token, mint)
+        if token is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="token not found")
+        state = await compute_live_token_state(session, token)
+
+    return {
+        "mint": token.mint,
+        "name": token.name,
+        "symbol": token.symbol,
+        "status": token.current_status,
+        "migrated": token.migrated,
+        "initial_market_cap_sol": token.initial_market_cap_sol,
+        "last_trade_at": state.last_trade_at,
+        **state.as_features(),
+    }
+
+
+@router.get("/wallet/creators")
+async def creator_wallets(
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[dict[str, object]]:
+    graduated_count = func.count().filter(Token.migrated.is_(True))
+    async with request.app.state.database.sessions() as session:
+        result = await session.execute(
+            select(
+                Token.creator_wallet,
+                func.count(Token.mint).label("launch_count"),
+                graduated_count.label("graduated_count"),
+                func.count().filter(Outcome.rugged.is_(True)).label("rugged_count"),
+                func.avg(Token.initial_market_cap_sol).label("average_initial_market_cap_sol"),
+                func.min(Token.first_seen_at).label("first_seen_at"),
+                func.max(Token.first_seen_at).label("last_seen_at"),
+            )
+            .outerjoin(Outcome, Outcome.mint == Token.mint)
+            .where(Token.creator_wallet.is_not(None))
+            .group_by(Token.creator_wallet)
+            .order_by(func.count(Token.mint).desc(), func.max(Token.first_seen_at).desc())
+            .limit(limit)
+        )
+        rows = result.all()
+
+    return [creator_summary(row) for row in rows]
+
+
+@router.get("/wallet/{address}")
+async def creator_wallet_detail(request: Request, address: str) -> dict[str, object]:
+    graduated_count = func.count().filter(Token.migrated.is_(True))
+    async with request.app.state.database.sessions() as session:
+        summary_result = await session.execute(
+            select(
+                Token.creator_wallet,
+                func.count(Token.mint).label("launch_count"),
+                graduated_count.label("graduated_count"),
+                func.count().filter(Outcome.rugged.is_(True)).label("rugged_count"),
+                func.avg(Token.initial_market_cap_sol).label("average_initial_market_cap_sol"),
+                func.min(Token.first_seen_at).label("first_seen_at"),
+                func.max(Token.first_seen_at).label("last_seen_at"),
+            )
+            .outerjoin(Outcome, Outcome.mint == Token.mint)
+            .where(Token.creator_wallet == address)
+            .group_by(Token.creator_wallet)
+        )
+        row = summary_result.one_or_none()
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="wallet not found")
+
+        token_result = await session.execute(
+            select(Token)
+            .where(Token.creator_wallet == address)
+            .order_by(Token.first_seen_at.desc())
+        )
+        tokens = token_result.scalars().all()
+
+    return {
+        **creator_summary(row),
+        "tokens": [
+            {
+                "mint": token.mint,
+                "name": token.name,
+                "symbol": token.symbol,
+                "first_seen_at": token.first_seen_at,
+                "initial_market_cap_sol": token.initial_market_cap_sol,
+                "status": token.current_status,
+                "migrated": token.migrated,
+            }
+            for token in tokens
+        ],
+    }
+
+
+def creator_summary(row: object) -> dict[str, object]:
+    launches = int(row.launch_count)
+    graduates = int(row.graduated_count)
+    rugged = int(getattr(row, "rugged_count", 0) or 0)
+    graduation_rate = graduates / launches if launches else 0
+    span = (row.last_seen_at - row.first_seen_at).total_seconds() if launches else 0.0
+    reputation = score_creator_wallet(
+        launch_count=launches,
+        graduated_count=graduates,
+        rugged_count=rugged,
+        activity_span_seconds=span,
+    )
+    return {
+        "wallet": row.creator_wallet,
+        "launch_count": launches,
+        "graduated_count": graduates,
+        "rugged_count": rugged,
+        "observed_graduation_rate": graduation_rate,
+        "average_initial_market_cap_sol": row.average_initial_market_cap_sol,
+        "first_seen_at": row.first_seen_at,
+        "last_seen_at": row.last_seen_at,
+        "data_maturity": "observed" if launches >= 3 else "insufficient_sample",
+        "reputation_score": reputation.score,
+        "reputation_band": reputation.band,
+        "reputation_reasons": reputation.reasons,
+    }
+
+
+@router.get("/opportunities")
+async def research_queue(
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[dict[str, object]]:
+    async with request.app.state.database.sessions() as session:
+        token_result = await session.execute(
+            select(Token).order_by(Token.first_seen_at.desc()).limit(limit)
+        )
+        tokens = token_result.scalars().all()
+
+        creator_result = await session.execute(
+            select(
+                Token.creator_wallet,
+                func.count(Token.mint).label("launch_count"),
+                func.count().filter(Token.migrated.is_(True)).label("graduated_count"),
+                func.min(Token.first_seen_at).label("first_seen_at"),
+                func.max(Token.first_seen_at).label("last_seen_at"),
+            )
+            .where(Token.creator_wallet.is_not(None))
+            .group_by(Token.creator_wallet)
+        )
+        creators = {row.creator_wallet: row for row in creator_result.all()}
+
+        duplicate_result = await session.execute(
+            select(
+                Token.creator_wallet,
+                Token.name,
+                Token.symbol,
+                func.count(Token.mint).label("identical_launch_count"),
+            )
+            .where(Token.creator_wallet.is_not(None))
+            .group_by(Token.creator_wallet, Token.name, Token.symbol)
+        )
+        duplicates = {
+            (row.creator_wallet, row.name, row.symbol): int(row.identical_launch_count)
+            for row in duplicate_result.all()
+        }
+
+        mints = [token.mint for token in tokens]
+        trades_by_mint: dict[str, list[TokenEvent]] = {}
+        if mints:
+            trade_result = await session.execute(
+                select(TokenEvent)
+                .where(
+                    TokenEvent.mint.in_(mints),
+                    TokenEvent.event_type == EventType.TRADE.value,
+                )
+                .order_by(TokenEvent.event_timestamp.asc())
+            )
+            for trade in trade_result.scalars().all():
+                if trade.mint:
+                    trades_by_mint.setdefault(trade.mint, []).append(trade)
+
+    queue = []
+    for token in tokens:
+        creator = creators.get(token.creator_wallet)
+        if creator is None:
+            continue
+        span = (creator.last_seen_at - creator.first_seen_at).total_seconds()
+        trade_state = aggregate_trades(
+            trades_by_mint.get(token.mint, []),
+            creator_wallet=token.creator_wallet,
+            initial_market_cap_sol=token.initial_market_cap_sol,
+        )
+        assessment = assess_structural_risk(
+            creator_launch_count=int(creator.launch_count),
+            creator_graduated_count=int(creator.graduated_count),
+            identical_launch_count=duplicates.get(
+                (token.creator_wallet, token.name, token.symbol), 1
+            ),
+            creator_activity_span_seconds=span,
+            trade_state=trade_state,
+        )
+        queue.append(
+            {
+                "mint": token.mint,
+                "name": token.name,
+                "symbol": token.symbol,
+                "creator_wallet": token.creator_wallet,
+                "first_seen_at": token.first_seen_at,
+                "initial_market_cap_sol": token.initial_market_cap_sol,
+                "creator_launch_count": int(creator.launch_count),
+                "creator_graduated_count": int(creator.graduated_count),
+                "identical_launch_count": duplicates.get(
+                    (token.creator_wallet, token.name, token.symbol), 1
+                ),
+                "structural_risk_score": assessment.score,
+                "risk_band": assessment.band,
+                "reasons": assessment.reasons,
+                "missing_signals": assessment.missing_signals,
+                "data_completeness": assessment.data_completeness,
+                "trade_eligible": assessment.trade_eligible,
+                "trade_count": trade_state.trade_count,
+                "estimated_holders": trade_state.estimated_holders,
+                "top_holder_share": trade_state.top_holder_share,
+                "net_sol_flow": float(trade_state.net_sol_flow),
+                "creator_sold": trade_state.creator_sold,
+            }
+        )
+
+    # Surface eligible, lowest-risk opportunities first; fall back to risk score.
+    return sorted(
+        queue,
+        key=lambda item: (
+            not item["trade_eligible"],
+            item["structural_risk_score"],
+            item["first_seen_at"],
+        ),
+    )
+
+
+@router.get("/model/readiness")
+async def model_readiness(request: Request) -> dict[str, object]:
+    async with request.app.state.database.sessions() as session:
+        total_tokens = await session.scalar(select(func.count()).select_from(Token)) or 0
+        positive_labels = (
+            await session.scalar(
+                select(func.count()).select_from(Outcome).where(Outcome.graduated.is_(True))
+            )
+            or 0
+        )
+        negative_labels = (
+            await session.scalar(
+                select(func.count()).select_from(Outcome).where(Outcome.graduated.is_(False))
+            )
+            or 0
+        )
+        feature_rows = await session.scalar(select(func.count()).select_from(TokenFeature)) or 0
+        window_result = await session.execute(
+            select(TokenFeature.feature_window_seconds, func.count(TokenFeature.id))
+            .group_by(TokenFeature.feature_window_seconds)
+            .order_by(TokenFeature.feature_window_seconds)
+        )
+        feature_windows = {str(row[0]): int(row[1]) for row in window_result.all()}
+
+    readiness = dataset_readiness(
+        total_tokens=total_tokens,
+        positive_labels=positive_labels,
+        negative_labels=negative_labels,
+        feature_rows=feature_rows,
+        feature_schema_complete=False,
+    )
+    readiness["feature_windows"] = feature_windows
+    return readiness
+
+
+@router.get("/model/evaluation")
+async def model_evaluation(request: Request) -> dict[str, object]:
+    state = request.app.state
+    now = datetime.now(timezone.utc)
+    cached = getattr(state, "model_evaluation_cache", None)
+    if cached and (now - cached["computed_at"]).total_seconds() < _MODEL_EVAL_TTL_SECONDS:
+        return cached["report"]
+
+    async with state.database.sessions() as session:
+        rows = await build_training_rows(session)
+    # Training is CPU-bound; run off the event loop so the dashboard stays responsive.
+    report = await asyncio.to_thread(train_and_evaluate_graduation_model, rows)
+    report["computed_at"] = now.isoformat()
+    state.model_evaluation_cache = {"computed_at": now, "report": report}
+    return report
+
+
+@router.get("/paper/strategy")
+async def paper_strategy() -> dict[str, object]:
+    config = DEFAULT_CONFIG
+    return {
+        "mode": "paper",
+        "max_position_sol": config.max_position_sol,
+        "slippage_bps": config.slippage_bps,
+        "priority_fee_sol": config.priority_fee_sol,
+        "stop_loss_drawdown": config.stop_loss_drawdown,
+        "trailing_stop_drawdown": config.trailing_stop_drawdown,
+        "min_model_score": config.min_model_score,
+        "max_top_holder_share": config.max_top_holder_share,
+        "take_profit_ladder": [
+            {"multiple": multiple, "fraction": fraction}
+            for multiple, fraction in config.take_profit_ladder
+        ],
+        "entry_filters": [
+            "token trade-eligible from screening",
+            "model graduation score at or above threshold",
+            "creator did not sell early",
+            "top holder concentration below cap",
+        ],
+        "status": "live/backtest simulation activates once trade ingestion supplies a price series",
+    }

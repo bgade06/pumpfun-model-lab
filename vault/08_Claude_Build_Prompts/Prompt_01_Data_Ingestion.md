@@ -24,3 +24,14 @@ Deliver:
 4. setup instructions
 5. test commands
 ```
+
+---
+
+## Related Notes
+
+- [[API_Options]] — PumpPortal / PumpDev / Helius options
+- [[Current_Data_Source_Notes]] — Live notes on each provider
+- [[Data_Flow]] — What this layer feeds
+- [[Database_Schema]] — Tables this layer writes to
+- [[Architecture_Overview]] — Data ingestion module in full system
+- [[Claude_Master_Prompt]] — Master build context

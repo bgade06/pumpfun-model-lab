@@ -75,3 +75,14 @@ The bot must stop if:
 - Use a dedicated low-balance trading wallet.
 - Rotate API keys.
 - Log transaction signatures, not secrets.
+
+---
+
+## Related Notes
+
+- [[Execution_Engine]] — How risk rules are enforced at trade time
+- [[Security_Checklist]] — Detailed security checklist
+- [[Architecture_Overview]] — Risk filter in the full system
+- [[MVP_Spec]] — MVP alert thresholds
+- [[Prompt_05_Paper_Trading]] — Paper trading applies these rules first
+- [[Trade_Log_Template]] — Checklist that enforces these rules per trade

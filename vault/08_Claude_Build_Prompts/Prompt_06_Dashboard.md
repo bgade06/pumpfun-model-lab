@@ -29,3 +29,14 @@ Each token row should show:
 - final alpha score
 - explanation
 ```
+
+---
+
+## Related Notes
+
+- [[MVP_Spec]] — Dashboard is part of the MVP
+- [[Architecture_Overview]] — Frontend module in full system
+- [[Model_Strategy]] — Score fields displayed on dashboard
+- [[Risk_Rules]] — Risk metrics shown per token
+- [[Roadmap]] — Phase 2 (live dashboard)
+- [[Claude_Master_Prompt]] — Master build context

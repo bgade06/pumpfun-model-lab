@@ -66,3 +66,15 @@ Warnings:
 
 Dashboard: {{link}}
 ```
+
+---
+
+## Related Notes
+
+- [[Roadmap]] — Full phase plan this MVP is Phase 1–2 of
+- [[Architecture_Overview]] — Full system the MVP is a slice of
+- [[Risk_Rules]] — Alert filters defined here
+- [[Execution_Engine]] — Alert-only mode referenced
+- [[Signal_Library]] — Signals used in the MVP alpha score
+- [[Claude_Master_Prompt]] — Start building the MVP here
+- [[Prompt_06_Dashboard]] — Dashboard referenced in alerts

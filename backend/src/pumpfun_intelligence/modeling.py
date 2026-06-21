@@ -1,0 +1,301 @@
+import math
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Optional
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from pumpfun_intelligence.db.models import Outcome, TokenFeature
+
+# Numeric and boolean feature columns pulled out of the TokenFeature JSON blob.
+# Missing values (e.g. trade signals before ingestion is on) default to 0.
+NUMERIC_FEATURE_KEYS = (
+    "creator_prior_launches",
+    "creator_prior_graduates",
+    "initial_market_cap_sol",
+    "data_completeness",
+    "trade_count",
+    "buy_count",
+    "sell_count",
+    "net_sol_flow",
+    "sol_volume",
+    "unique_wallets",
+    "estimated_holders",
+    "top_holder_share",
+    "latest_market_cap_sol",
+    "market_cap_growth",
+    "latest_bonding_curve_progress",
+)
+BOOL_FEATURE_KEYS = (
+    "metadata_present",
+    "name_present",
+    "symbol_present",
+    "creator_sold",
+)
+FEATURE_NAMES = NUMERIC_FEATURE_KEYS + BOOL_FEATURE_KEYS
+
+
+def dataset_readiness(
+    total_tokens: int,
+    positive_labels: int,
+    negative_labels: int,
+    feature_rows: int,
+    feature_schema_complete: bool = False,
+) -> dict[str, Any]:
+    labeled_tokens = positive_labels + negative_labels
+    requirements = {
+        "labeled_tokens": 1000,
+        "positive_labels": 50,
+        "negative_labels": 200,
+        "feature_rows": 1000,
+    }
+    observed = {
+        "total_tokens": total_tokens,
+        "labeled_tokens": labeled_tokens,
+        "positive_labels": positive_labels,
+        "negative_labels": negative_labels,
+        "feature_rows": feature_rows,
+    }
+    blockers = [
+        name
+        for name, minimum in requirements.items()
+        if observed.get(name, 0) < minimum
+    ]
+    if not feature_schema_complete:
+        blockers.append("feature_schema")
+    return {
+        **observed,
+        "requirements": requirements,
+        "label_coverage": labeled_tokens / total_tokens if total_tokens else 0,
+        "observed_positive_rate": positive_labels / labeled_tokens if labeled_tokens else None,
+        "ready_for_training": not blockers,
+        "blockers": blockers,
+        "feature_schema_complete": feature_schema_complete,
+        "split_strategy": "chronological",
+        "target": "graduated",
+    }
+
+
+def extract_features(features: dict[str, Any]) -> list[float]:
+    """Flatten a TokenFeature JSON blob into a fixed numeric vector."""
+    vector = [_as_float(features.get(key)) for key in NUMERIC_FEATURE_KEYS]
+    vector += [1.0 if features.get(key) else 0.0 for key in BOOL_FEATURE_KEYS]
+    return vector
+
+
+def _as_float(value: Any) -> float:
+    if value is None or isinstance(value, bool):
+        return 1.0 if value else 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+@dataclass(frozen=True)
+class TrainingRow:
+    mint: str
+    features: list[float]
+    label: int
+    computed_at: datetime
+
+
+def _sigmoid(z: float) -> float:
+    if z >= 30:
+        return 1.0
+    if z <= -30:
+        return 0.0
+    return 1.0 / (1.0 + math.exp(-z))
+
+
+@dataclass(frozen=True)
+class LogisticModel:
+    weights: list[float]
+    bias: float
+    mean: list[float]
+    std: list[float]
+
+    def predict_proba(self, features: list[float]) -> float:
+        z = self.bias
+        for value, w, mu, sigma in zip(features, self.weights, self.mean, self.std):
+            z += w * ((value - mu) / sigma)
+        return _sigmoid(z)
+
+
+def train_logistic(
+    rows: list[TrainingRow],
+    *,
+    epochs: int = 400,
+    learning_rate: float = 0.3,
+    l2: float = 0.001,
+) -> LogisticModel:
+    """Tiny pure-Python logistic regression with standardized inputs and class
+    balancing (positives are rare), so the baseline learns signal rather than the
+    prior. Heavier models (XGBoost/LightGBM) come once there is enough labeled
+    data with real trade features."""
+    n_features = len(rows[0].features)
+    columns = list(zip(*[row.features for row in rows]))
+    mean = [sum(col) / len(col) for col in columns]
+    std = [(_stddev(col, mu) or 1.0) for col, mu in zip(columns, mean)]
+
+    standardized = [
+        [(value - mu) / sigma for value, mu, sigma in zip(row.features, mean, std)]
+        for row in rows
+    ]
+    labels = [row.label for row in rows]
+    positives = sum(labels) or 1
+    negatives = (len(labels) - sum(labels)) or 1
+    pos_weight = len(labels) / (2 * positives)
+    neg_weight = len(labels) / (2 * negatives)
+
+    weights = [0.0] * n_features
+    bias = 0.0
+    for _ in range(epochs):
+        grad_w = [0.0] * n_features
+        grad_b = 0.0
+        for x, y in zip(standardized, labels):
+            z = bias + sum(w * xi for w, xi in zip(weights, x))
+            error = _sigmoid(z) - y
+            sample_weight = pos_weight if y == 1 else neg_weight
+            error *= sample_weight
+            for i in range(n_features):
+                grad_w[i] += error * x[i]
+            grad_b += error
+        scale = learning_rate / len(rows)
+        weights = [
+            w - scale * (gw + l2 * w) for w, gw in zip(weights, grad_w)
+        ]
+        bias -= scale * grad_b
+
+    return LogisticModel(weights=weights, bias=bias, mean=mean, std=std)
+
+
+def _stddev(values: list[float], mean: float) -> float:
+    if len(values) < 2:
+        return 0.0
+    return math.sqrt(sum((v - mean) ** 2 for v in values) / len(values))
+
+
+def roc_auc(labels: list[int], scores: list[float]) -> Optional[float]:
+    """Rank-based AUC (probability a random positive outranks a random negative)."""
+    pos = [s for y, s in zip(labels, scores) if y == 1]
+    neg = [s for y, s in zip(labels, scores) if y == 0]
+    if not pos or not neg:
+        return None
+    wins = 0.0
+    for p in pos:
+        for n in neg:
+            wins += 1.0 if p > n else 0.5 if p == n else 0.0
+    return round(wins / (len(pos) * len(neg)), 6)
+
+
+def lift_by_bucket(
+    labels: list[int], scores: list[float], buckets: int = 5
+) -> list[dict[str, Any]]:
+    order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+    base_rate = sum(labels) / len(labels) if labels else 0
+    result = []
+    size = max(1, len(order) // buckets)
+    for b in range(buckets):
+        chunk = order[b * size : (b + 1) * size] if b < buckets - 1 else order[b * size :]
+        if not chunk:
+            continue
+        chunk_rate = sum(labels[i] for i in chunk) / len(chunk)
+        result.append(
+            {
+                "bucket": b + 1,
+                "count": len(chunk),
+                "graduation_rate": round(chunk_rate, 6),
+                "lift_vs_base": round(chunk_rate / base_rate, 4) if base_rate else None,
+            }
+        )
+    return result
+
+
+def train_and_evaluate_graduation_model(
+    rows: list[TrainingRow], test_fraction: float = 0.3
+) -> dict[str, Any]:
+    """Chronological split, train the baseline, and report ranking/lift metrics
+    against the naive base-rate baseline."""
+    ordered = sorted(rows, key=lambda r: r.computed_at)
+    n = len(ordered)
+    split = int(n * (1 - test_fraction))
+    train, test = ordered[:split], ordered[split:]
+
+    summary: dict[str, Any] = {
+        "samples": n,
+        "train_size": len(train),
+        "test_size": len(test),
+        "feature_names": list(FEATURE_NAMES),
+    }
+    if not train or not test or sum(r.label for r in train) == 0:
+        summary["status"] = "insufficient_signal"
+        summary["note"] = "need positives in the chronological train split to fit a model"
+        return summary
+
+    model = train_logistic(train)
+    test_scores = [model.predict_proba(r.features) for r in test]
+    test_labels = [r.label for r in test]
+    base_rate = sum(test_labels) / len(test_labels)
+    buckets = lift_by_bucket(test_labels, test_scores)
+    top_lift = buckets[0]["lift_vs_base"] if buckets else None
+
+    importances = sorted(
+        ({"feature": name, "weight": round(w, 4)} for name, w in zip(FEATURE_NAMES, model.weights)),
+        key=lambda item: abs(item["weight"]),
+        reverse=True,
+    )
+
+    summary.update(
+        {
+            "status": "trained",
+            "model": "logistic_baseline_v0",
+            "test_base_rate": round(base_rate, 6),
+            "test_auc": roc_auc(test_labels, test_scores),
+            "top_bucket_lift_vs_base": top_lift,
+            "lift_buckets": buckets,
+            "top_features": importances[:8],
+        }
+    )
+    return summary
+
+
+async def build_training_rows(
+    session: AsyncSession, feature_window_seconds: Optional[int] = None
+) -> list[TrainingRow]:
+    """Assemble one labeled training row per token by joining its features to its
+    graduation outcome. Uses the widest available feature window per token (most
+    observation) unless a specific window is requested."""
+    label_result = await session.execute(select(Outcome.mint, Outcome.graduated))
+    labels = {mint: graduated for mint, graduated in label_result.all()}
+    if not labels:
+        return []
+
+    feature_result = await session.execute(
+        select(
+            TokenFeature.mint,
+            TokenFeature.feature_window_seconds,
+            TokenFeature.features,
+            TokenFeature.computed_at,
+        ).order_by(TokenFeature.mint, TokenFeature.feature_window_seconds)
+    )
+
+    chosen: dict[str, Any] = {}
+    for mint, window, features, computed_at in feature_result.all():
+        if mint not in labels:
+            continue
+        if feature_window_seconds is not None and window != feature_window_seconds:
+            continue
+        # Rows are ordered by window ascending, so the last write keeps the widest.
+        chosen[mint] = (features, computed_at)
+
+    return [
+        TrainingRow(
+            mint=mint,
+            features=extract_features(features),
+            label=1 if labels[mint] else 0,
+            computed_at=computed_at,
+        )
+        for mint, (features, computed_at) in chosen.items()
+    ]

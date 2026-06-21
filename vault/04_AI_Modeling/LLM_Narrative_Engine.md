@@ -70,3 +70,13 @@ Only classify the token's narrative and authenticity.
 - Store prompt version.
 - Store model version.
 - Store raw response.
+
+---
+
+## Related Notes
+
+- [[Model_Strategy]] — How LLM outputs become model features
+- [[Signal_Library]] — Narrative signals category
+- [[Market_Thesis]] — Why narrative velocity matters
+- [[Prompt_04_Modeling]] — ML pipeline that uses these features
+- [[Security_Checklist]] — Key safety rules referenced here

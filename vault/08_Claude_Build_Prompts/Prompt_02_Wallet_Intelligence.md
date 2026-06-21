@@ -27,3 +27,13 @@ Requirements:
 
 Do not use private APIs or private keys.
 ```
+
+---
+
+## Related Notes
+
+- [[Wallet_Graph_AI]] — Full wallet graph intelligence spec
+- [[Database_Schema]] — wallets and wallet_token_positions tables
+- [[Signal_Library]] — Creator and buyer signal categories
+- [[Architecture_Overview]] — Wallet Intelligence module
+- [[Claude_Master_Prompt]] — Master build context

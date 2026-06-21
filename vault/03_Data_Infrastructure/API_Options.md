@@ -64,3 +64,13 @@ Every event should have:
 - chain_timestamp if available.
 - transaction signature if available.
 - raw payload stored.
+
+---
+
+## Related Notes
+
+- [[Current_Data_Source_Notes]] — Live notes on each provider
+- [[Data_Flow]] — How events flow once received
+- [[Database_Schema]] — Where raw payloads are stored
+- [[Prompt_01_Data_Ingestion]] — Build prompt for WebSocket ingestion
+- [[Architecture_Overview]] — Data layer in full system context

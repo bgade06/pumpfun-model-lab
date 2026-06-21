@@ -37,3 +37,13 @@ Include:
 - live mode for newly launched tokens
 - tests
 ```
+
+---
+
+## Related Notes
+
+- [[Signal_Library]] — The full list of features to compute
+- [[Database_Schema]] — token_features table
+- [[Model_Strategy]] — How features feed the model
+- [[Architecture_Overview]] — Feature Engineering module
+- [[Claude_Master_Prompt]] — Master build context

@@ -34,3 +34,12 @@ Recent academic work on Pump.fun-style tokens suggests graduation prediction is 
 - Helius Enhanced WebSockets: https://www.helius.dev/docs/enhanced-websockets
 - Pump.fun graduation prediction paper: https://arxiv.org/abs/2602.14860
 - Solana memecoin / Pump.fun study: https://arxiv.org/abs/2512.11850
+
+---
+
+## Related Notes
+
+- [[API_Options]] — Structured comparison of provider options
+- [[Data_Flow]] — How events from these sources flow into the system
+- [[Prompt_01_Data_Ingestion]] — Build prompt for WebSocket ingestion
+- [[Database_Schema]] — Storage for raw payloads from these sources

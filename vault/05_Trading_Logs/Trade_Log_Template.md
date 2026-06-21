@@ -66,3 +66,13 @@ What did the model/human miss?
 ## Tags
 
 #trade-log #pumpfun #paper-trade
+
+---
+
+## Related Notes
+
+- [[Signal_Library]] — Reference for the signal checklist above
+- [[Risk_Rules]] — Position sizing and entry/exit rules
+- [[Daily_Review_Template]] — Aggregate today's trades here
+- [[Market_Thesis]] — Thesis framework for the "why" section
+- [[Model_Strategy]] — What the model score means

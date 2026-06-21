@@ -25,3 +25,14 @@ Requirements:
 - Store simulated trades in database.
 - Generate daily performance report.
 ```
+
+---
+
+## Related Notes
+
+- [[Execution_Engine]] — Real execution this paper mode mirrors
+- [[Risk_Rules]] — Exit rules and stop-loss logic
+- [[Database_Schema]] — trade_decisions and outcomes tables
+- [[Model_Strategy]] — Scoring that triggers simulated entries
+- [[Roadmap]] — Phase 7 (paper trading)
+- [[Claude_Master_Prompt]] — Master build context

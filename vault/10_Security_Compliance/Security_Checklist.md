@@ -43,3 +43,12 @@ Build:
 - Research tools.
 - Alerting.
 - Transparent execution.
+
+---
+
+## Related Notes
+
+- [[Risk_Rules]] — Trading safety rules
+- [[Execution_Engine]] — Where these rules are applied
+- [[Architecture_Overview]] — Full system this checklist protects
+- [[LLM_Narrative_Engine]] — LLM safety rules referenced here

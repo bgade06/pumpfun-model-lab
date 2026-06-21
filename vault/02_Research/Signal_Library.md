@@ -75,3 +75,15 @@ Start with these:
 18. Time of day.
 19. Market-wide Pump.fun launch volume.
 20. Solana congestion/fees.
+
+---
+
+## Related Notes
+
+- [[Market_Thesis]] — Why these signals matter
+- [[Model_Strategy]] — How signals become model features
+- [[Wallet_Graph_AI]] — Deep-dive on wallet signals
+- [[LLM_Narrative_Engine]] — Deep-dive on narrative signals
+- [[Prompt_03_Feature_Engine]] — Build prompt to compute these features
+- [[Database_Schema]] — Where features are stored
+- [[Trade_Log_Template]] — Use these signals in per-trade checklists

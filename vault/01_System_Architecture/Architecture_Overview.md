@@ -153,3 +153,20 @@ Bad:
 
 Good:
 > Buy candidate because creator wallet has 3 prior graduates, early buyer cluster has positive ROI, holder concentration below threshold, volume growth organic, bonding curve acceleration strong, and social narrative score rising.
+
+---
+
+## Related Notes
+
+- [[00_START_HERE]] — Mission and build order
+- [[Data_Flow]] — Event pipeline detail
+- [[Database_Schema]] — Storage schema
+- [[API_Options]] — Data provider options
+- [[Current_Data_Source_Notes]] — Live source notes
+- [[Model_Strategy]] — ML approach and targets
+- [[Wallet_Graph_AI]] — Wallet intelligence module
+- [[LLM_Narrative_Engine]] — Narrative classification
+- [[Execution_Engine]] — Trade execution modes
+- [[Risk_Rules]] — Hard limits and kill switches
+- [[Roadmap]] — Phase plan
+- [[Claude_Master_Prompt]] — Master build prompt

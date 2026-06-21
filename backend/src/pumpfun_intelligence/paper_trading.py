@@ -1,0 +1,198 @@
+"""Paper-trading engine.
+
+Implements the vault's Risk_Rules / Prompt_05 spec as pure, testable logic:
+configurable position sizing, entry filters, slippage + priority-fee assumptions,
+staged take-profit exits (25% at 2x / 3x / 5x) with a trailing stop on the final
+tranche, and a hard stop-loss. No real orders are ever placed — this mirrors the
+execution path so strategies can be validated before any capital is risked.
+
+Prices use the bonding-curve market cap as a proxy. The engine is dependency-free
+and activates fully once trade ingestion supplies a real price series; until then
+backtests simply find no closable positions.
+"""
+
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class PaperTradingConfig:
+    # Position sizing starts tiny per the vault's progression (paper first).
+    max_position_sol: float = 0.05
+    slippage_bps: int = 300  # 3% assumed slippage on Pump.fun thin liquidity
+    priority_fee_sol: float = 0.0001
+    stop_loss_drawdown: float = 0.5  # exit remainder if down 50% from entry
+    # (multiple, fraction_of_position) staged take-profits.
+    take_profit_ladder: tuple[tuple[float, float], ...] = (
+        (2.0, 0.25),
+        (3.0, 0.25),
+        (5.0, 0.25),
+    )
+    trailing_stop_drawdown: float = 0.3  # final tranche trails 30% off peak
+    min_model_score: float = 0.5  # graduation-probability entry threshold
+    max_top_holder_share: float = 0.35
+
+
+# Immutable default shared across calls (frozen dataclass).
+DEFAULT_CONFIG = PaperTradingConfig()
+
+
+@dataclass(frozen=True)
+class EntryDecision:
+    enter: bool
+    reasons: list[str]
+
+
+def evaluate_entry(
+    *,
+    trade_eligible: bool,
+    model_score: Optional[float],
+    creator_sold: bool = False,
+    top_holder_share: Optional[float] = None,
+    config: Optional[PaperTradingConfig] = None,
+) -> EntryDecision:
+    """Apply the vault's entry filters. All must pass to enter."""
+    config = config or DEFAULT_CONFIG
+    reasons: list[str] = []
+    if not trade_eligible:
+        reasons.append("token not trade-eligible from screening")
+    if creator_sold:
+        reasons.append("dev sold early")
+    if top_holder_share is not None and top_holder_share >= config.max_top_holder_share:
+        reasons.append(f"top holder concentration {top_holder_share:.0%} too high")
+    if model_score is not None and model_score < config.min_model_score:
+        reasons.append(f"model score {model_score:.2f} below {config.min_model_score:.2f}")
+    if model_score is None:
+        reasons.append("no model score available")
+    enter = not reasons
+    if enter:
+        reasons.append("passed all entry filters")
+    return EntryDecision(enter=enter, reasons=reasons)
+
+
+@dataclass(frozen=True)
+class SimulatedTrade:
+    position_sol: float
+    realized_pnl_sol: float
+    realized_multiple: Optional[float]
+    fraction_sold: float
+    max_unrealized_multiple: float
+    max_drawdown: float
+    status: str  # "stopped" | "trailing_exit" | "closed" | "open"
+    exits: list[dict] = field(default_factory=list)
+
+
+def _sell_price(price: float, slippage_bps: int) -> float:
+    return price * (1 - slippage_bps / 10_000)
+
+
+def _buy_price(price: float, slippage_bps: int) -> float:
+    return price * (1 + slippage_bps / 10_000)
+
+
+def simulate_position(
+    entry_price: float,
+    price_series: list[float],
+    config: Optional[PaperTradingConfig] = None,
+) -> SimulatedTrade:
+    """Simulate one position over a forward price series and return realized PnL.
+
+    Staged take-profits fire as multiples are reached; the final tranche rides
+    behind a trailing stop; a hard stop-loss closes everything on a deep drawdown.
+    """
+    config = config or DEFAULT_CONFIG
+    effective_entry = _buy_price(entry_price, config.slippage_bps)
+    position = config.max_position_sol
+    quantity = position / effective_entry if effective_entry > 0 else 0.0
+
+    fraction_remaining = 1.0
+    proceeds = 0.0
+    exits: list[dict] = []
+    ladder = list(config.take_profit_ladder)
+    ladder_index = 0
+    peak = entry_price
+    max_unrealized = 1.0
+    max_drawdown = 0.0
+    status = "open"
+
+    def record_exit(reason: str, fraction: float, price: float) -> None:
+        nonlocal proceeds, fraction_remaining
+        sell = _sell_price(price, config.slippage_bps)
+        proceeds += fraction * quantity * sell
+        fraction_remaining -= fraction
+        exits.append(
+            {
+                "reason": reason,
+                "fraction": round(fraction, 4),
+                "multiple": round(price / effective_entry, 4),
+            }
+        )
+
+    for price in price_series:
+        peak = max(peak, price)
+        multiple = price / effective_entry if effective_entry > 0 else 0.0
+        max_unrealized = max(max_unrealized, multiple)
+        if peak > 0:
+            max_drawdown = max(max_drawdown, (peak - price) / peak)
+
+        # Hard stop-loss closes the whole remaining position.
+        if multiple <= (1 - config.stop_loss_drawdown) and fraction_remaining > 0:
+            record_exit("stop_loss", fraction_remaining, price)
+            status = "stopped"
+            break
+
+        # Staged take-profits.
+        while ladder_index < len(ladder) and multiple >= ladder[ladder_index][0]:
+            _, fraction = ladder[ladder_index]
+            record_exit(f"take_profit_{ladder[ladder_index][0]:g}x", fraction, price)
+            ladder_index += 1
+
+        # Trailing stop on the final tranche once the ladder is exhausted.
+        if ladder_index >= len(ladder) and fraction_remaining > 0:
+            if price <= peak * (1 - config.trailing_stop_drawdown):
+                record_exit("trailing_stop", fraction_remaining, price)
+                status = "trailing_exit"
+                break
+
+    if status == "open" and fraction_remaining <= 1e-9:
+        status = "closed"
+
+    cost_sold = (1 - fraction_remaining) * position
+    realized_pnl = proceeds - cost_sold - (config.priority_fee_sol if exits else 0.0)
+    realized_multiple = (proceeds / cost_sold) if cost_sold > 1e-12 else None
+
+    return SimulatedTrade(
+        position_sol=position,
+        realized_pnl_sol=round(realized_pnl, 8),
+        realized_multiple=round(realized_multiple, 4) if realized_multiple is not None else None,
+        fraction_sold=round(1 - fraction_remaining, 4),
+        max_unrealized_multiple=round(max_unrealized, 4),
+        max_drawdown=round(max_drawdown, 4),
+        status=status,
+        exits=exits,
+    )
+
+
+def backtest(trades: list[SimulatedTrade]) -> dict:
+    """Aggregate simulated trades into a performance report."""
+    closed = [t for t in trades if t.fraction_sold > 0]
+    n = len(closed)
+    if not n:
+        return {
+            "trades": 0,
+            "note": "no closable simulated positions yet (needs a price series)",
+        }
+    total_pnl = sum(t.realized_pnl_sol for t in closed)
+    wins = [t for t in closed if t.realized_pnl_sol > 0]
+    return {
+        "trades": n,
+        "total_pnl_sol": round(total_pnl, 6),
+        "win_rate": round(len(wins) / n, 4),
+        "avg_pnl_sol": round(total_pnl / n, 8),
+        "avg_realized_multiple": round(
+            sum(t.realized_multiple for t in closed if t.realized_multiple is not None)
+            / max(1, sum(1 for t in closed if t.realized_multiple is not None)),
+            4,
+        ),
+        "best_multiple": round(max(t.max_unrealized_multiple for t in closed), 4),
+    }

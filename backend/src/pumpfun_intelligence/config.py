@@ -16,6 +16,16 @@ class Settings(BaseSettings):
     pumpportal_api_key: Optional[str] = None
     ingestion_enabled: bool = False
     trade_ingestion_enabled: bool = False
+    # Free on-chain trade ingestion via a Solana RPC websocket (no key/fees).
+    solana_rpc_ws_url: str = "wss://api.mainnet-beta.solana.com"
+    rpc_trade_ingestion_enabled: bool = False
+    # Optional: a free Helius key yields a far more reliable RPC than the public
+    # endpoint. When set, it takes precedence over solana_rpc_ws_url.
+    helius_api_key: Optional[str] = None
+    # A non-migrated token observed for at least this long is labeled as not
+    # graduating. Pump.fun tokens that graduate almost always do so well within
+    # this window; tune as more outcome data accumulates.
+    graduation_label_horizon_seconds: float = Field(default=21600, gt=0)  # 6 hours
     heartbeat_interval_seconds: float = Field(default=20, gt=0)
     reconnect_min_seconds: float = Field(default=1, gt=0)
     reconnect_max_seconds: float = Field(default=30, gt=0)
@@ -30,6 +40,11 @@ class Settings(BaseSettings):
         if self.trade_ingestion_enabled and not self.pumpportal_api_key:
             raise ValueError("pumpportal_api_key is required when trade ingestion is enabled")
         return self
+
+    def solana_rpc_url(self) -> str:
+        if self.helius_api_key:
+            return f"wss://mainnet.helius-rpc.com/?api-key={self.helius_api_key}"
+        return self.solana_rpc_ws_url
 
     def pumpportal_feed_url(self) -> str:
         if not self.pumpportal_api_key:

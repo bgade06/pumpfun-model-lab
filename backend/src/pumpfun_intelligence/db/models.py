@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Optional
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Index, Numeric, String, Text, func
+from sqlalchemy import BigInteger, Boolean, DateTime, Index, Integer, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -42,6 +42,7 @@ class TokenEvent(Base):
     token_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(38, 18))
     sol_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(38, 18))
     market_cap_sol: Mapped[Optional[Decimal]] = mapped_column(Numeric(38, 18))
+    bonding_curve_progress: Mapped[Optional[Decimal]] = mapped_column(Numeric(9, 6))
     tx_signature: Mapped[Optional[str]] = mapped_column(Text, index=True)
     source: Mapped[str] = mapped_column(String(32), nullable=False)
     event_timestamp: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
@@ -50,3 +51,35 @@ class TokenEvent(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class TokenFeature(Base):
+    __tablename__ = "token_features"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    mint: Mapped[str] = mapped_column(Text, index=True)
+    feature_window_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    features: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    model_version: Mapped[Optional[str]] = mapped_column(Text)
+    graduation_probability: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 10))
+    rug_probability: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 10))
+    expected_return_score: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 10))
+    final_alpha_score: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 6), index=True)
+
+
+class Outcome(Base):
+    __tablename__ = "outcomes"
+
+    mint: Mapped[str] = mapped_column(Text, primary_key=True)
+    graduated: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    graduated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    peak_market_cap_sol: Mapped[Optional[Decimal]] = mapped_column(Numeric(38, 18))
+    peak_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    rugged: Mapped[Optional[bool]] = mapped_column(Boolean)
+    dev_sold_early: Mapped[Optional[bool]] = mapped_column(Boolean)
+    max_drawdown: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 10))
+    return_2x: Mapped[Optional[bool]] = mapped_column(Boolean)
+    return_5x: Mapped[Optional[bool]] = mapped_column(Boolean)
+    return_10x: Mapped[Optional[bool]] = mapped_column(Boolean)
+    label_finalized_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -26,3 +26,14 @@ Requirements:
   predict_token(features) -> JSON with probability, confidence, top reasons, warnings.
 - Add notebook or script for training.
 ```
+
+---
+
+## Related Notes
+
+- [[Model_Strategy]] — Full modeling spec this prompt implements
+- [[Signal_Library]] — Features used in training
+- [[Wallet_Graph_AI]] — Graph features for the model
+- [[LLM_Narrative_Engine]] — Narrative features for the model
+- [[Database_Schema]] — token_features and outcomes tables
+- [[Claude_Master_Prompt]] — Master build context

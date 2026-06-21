@@ -100,3 +100,14 @@ Fields:
 Never throw away raw data.
 
 Raw data lets you rebuild features later when you discover better signals.
+
+---
+
+## Related Notes
+
+- [[Architecture_Overview]] — Full system module map
+- [[Database_Schema]] — How events are stored
+- [[API_Options]] — WebSocket data sources
+- [[Current_Data_Source_Notes]] — Live source notes
+- [[Prompt_01_Data_Ingestion]] — Build prompt for this layer
+- [[Model_Strategy]] — How features from this flow feed the model
