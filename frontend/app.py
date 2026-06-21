@@ -243,20 +243,32 @@ def render_scanner(tokens: List[Dict[str, Any]]) -> None:
 
 
 def render_health(feed: Dict[str, Any], summary: Dict[str, Any]) -> None:
-    st.subheader("Data feed health")
-    left, right = st.columns(2)
-    left.json(feed)
-    state = "connected" if summary.get("feed_connected") else "paused"
-    right.markdown(
-        f"""
-        **Current services**
+    rpc: Dict[str, Any] = safe_api_get("/feed/rpc", {})
 
-        - FastAPI: online
-        - PostgreSQL: online
-        - Redis: online
-        - PumpPortal ingestion: {state}
-        - Paid trade stream: disabled
-        - Live execution: disabled
+    st.subheader("Launch feed — PumpPortal")
+    launch = st.columns(4)
+    launch[0].metric("Connected", "Yes" if summary.get("feed_connected") else "No")
+    launch[1].metric("Tokens observed", summary.get("tokens", 0))
+    launch[2].metric("Raw events", summary.get("events", 0))
+    launch[3].metric("Events / min", summary.get("events_per_minute", 0))
+
+    st.subheader("On-chain trade feed — Solana RPC (selective)")
+    st.caption(
+        "Per-token trade streaming for recently launched tokens. Free public RPC; "
+        "watched count is bounded for sustainability."
+    )
+    trade = st.columns(4)
+    trade[0].metric("Connected", "Yes" if rpc.get("connected") else "No")
+    trade[1].metric("Watching tokens", rpc.get("watched_tokens", 0))
+    trade[2].metric("Trades stored", f"{rpc.get('events_stored', 0):,}")
+    trade[3].metric("Data pulled", f"{rpc.get('bytes_received', 0) / 1_000_000:.1f} MB")
+    if rpc.get("reconnects"):
+        st.caption(f"Reconnects: {rpc.get('reconnects')}  ·  last error: {rpc.get('last_error') or '—'}")
+
+    st.markdown(
+        """
+        **Services** · FastAPI online · PostgreSQL online · Redis online
+        · Paid trade stream disabled (using free on-chain) · **Live execution disabled**
         """
     )
 
