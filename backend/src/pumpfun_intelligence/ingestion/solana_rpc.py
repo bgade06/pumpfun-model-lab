@@ -23,7 +23,7 @@ from sqlalchemy import select
 from websockets.asyncio.client import connect
 
 from pumpfun_intelligence.config import Settings
-from pumpfun_intelligence.db.models import Token
+from pumpfun_intelligence.db.models import PaperTrade, Token
 from pumpfun_intelligence.db.repository import EventRepository
 from pumpfun_intelligence.db.session import Database
 from pumpfun_intelligence.events import EventType, NormalizedEvent, TradeSide
@@ -404,7 +404,16 @@ class SelectiveTradeIngestor:
                 .order_by(Token.first_seen_at.desc())
                 .limit(self.settings.max_watched_tokens * 2)
             )
-            return [(mint, first_seen + window) for mint, first_seen in result.all()]
+            candidates = [(mint, first_seen + window) for mint, first_seen in result.all()]
+            # Keep open paper positions watched (far expiry) so we capture their
+            # post-entry price path for exit monitoring.
+            open_positions = await session.execute(
+                select(PaperTrade.mint).where(PaperTrade.status == "open")
+            )
+            held = {mint for (mint,) in open_positions.all()}
+        far = now + timedelta(days=1)
+        watched = {mint for mint, _ in candidates}
+        return candidates + [(mint, far) for mint in held if mint not in watched]
 
     async def _subscribe(self, mint: str, expiry: datetime) -> None:
         request_id = self._next_id()

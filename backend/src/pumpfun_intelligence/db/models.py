@@ -104,3 +104,29 @@ class ModelEvaluation(Base):
     test_auc: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 10))
     top_bucket_lift: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 6))
     report: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+
+
+class PaperTrade(Base):
+    """A simulated position opened when a token cleared the alpha alert bar.
+
+    No real money — mirrors the execution path so strategy expectancy can be
+    measured before any live trading. One position per mint.
+    """
+
+    __tablename__ = "paper_trades"
+
+    mint: Mapped[str] = mapped_column(Text, primary_key=True)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    entry_market_cap_sol: Mapped[Optional[Decimal]] = mapped_column(Numeric(38, 18))
+    entry_alpha_score: Mapped[int] = mapped_column(Integer, nullable=False)
+    position_sol: Mapped[Decimal] = mapped_column(Numeric(38, 18), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="open", nullable=False, index=True)
+    fraction_sold: Mapped[Decimal] = mapped_column(Numeric(6, 4), default=0, nullable=False)
+    realized_pnl_sol: Mapped[Optional[Decimal]] = mapped_column(Numeric(38, 18))
+    realized_multiple: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 6))
+    max_unrealized_multiple: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 6))
+    max_drawdown: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 10))
+    exits: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    reasons: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))

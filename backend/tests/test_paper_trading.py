@@ -65,6 +65,17 @@ def test_stop_loss_caps_the_downside() -> None:
     assert trade.exits[0]["reason"] == "stop_loss"
 
 
+def test_force_close_sells_remainder_at_last_price() -> None:
+    # No exit triggers (between stop and 2x); force_close exits at the last price.
+    series = [110, 130, 120]
+    still_open = simulate_position(100.0, series, CONFIG)
+    assert still_open.status == "open"
+    closed = simulate_position(100.0, series, CONFIG, force_close=True)
+    assert closed.status == "closed"
+    assert closed.fraction_sold == 1.0
+    assert closed.exits[-1]["reason"] == "max_hold"
+
+
 def test_flat_token_stays_open_with_no_realized_pnl() -> None:
     trade = simulate_position(100.0, [100, 101, 99], CONFIG)
 

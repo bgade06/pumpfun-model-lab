@@ -15,6 +15,7 @@ from pumpfun_intelligence.labeling import finalize_due_outcomes, run_outcome_sch
 from pumpfun_intelligence.logging import configure_logging
 from pumpfun_intelligence.maintenance import run_maintenance_scheduler
 from pumpfun_intelligence.modeling import run_model_eval_scheduler
+from pumpfun_intelligence.paper_runtime import run_paper_trading_scheduler
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -32,6 +33,7 @@ async def lifespan(app: FastAPI):
     app.state.feature_task = None
     app.state.outcome_task = None
     app.state.model_eval_task = None
+    app.state.paper_task = None
     app.state.maintenance_task = None
     app.state.rpc_ingestor = None
     app.state.rpc_ingestion_task = None
@@ -51,6 +53,9 @@ async def lifespan(app: FastAPI):
     )
     app.state.model_eval_task = asyncio.create_task(
         run_model_eval_scheduler(database), name="model-eval-scheduler"
+    )
+    app.state.paper_task = asyncio.create_task(
+        run_paper_trading_scheduler(database), name="paper-trading-scheduler"
     )
     app.state.maintenance_task = asyncio.create_task(
         run_maintenance_scheduler(database, settings.trade_event_retention_days),
@@ -94,6 +99,10 @@ async def lifespan(app: FastAPI):
             app.state.model_eval_task.cancel()
             with suppress(asyncio.CancelledError):
                 await app.state.model_eval_task
+        if app.state.paper_task:
+            app.state.paper_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await app.state.paper_task
         if app.state.maintenance_task:
             app.state.maintenance_task.cancel()
             with suppress(asyncio.CancelledError):

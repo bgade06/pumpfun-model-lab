@@ -186,7 +186,42 @@ def render_paper_trading() -> None:
     for item in strategy.get("entry_filters", []):
         st.markdown(f"- {item}")
 
-    st.info(strategy.get("status", ""))
+    st.divider()
+    st.subheader("Track record")
+    st.caption("Simulated positions opened when a token cleared the alpha alert bar.")
+    record: Dict[str, Any] = safe_api_get("/paper/trades?limit=200", {})
+    summary = record.get("summary", {}) if record else {}
+    trades = record.get("trades", []) if record else []
+    if not trades:
+        st.info(
+            "No paper trades yet — none have cleared the alert bar. They open "
+            "automatically once a token scores high enough."
+        )
+    else:
+        cols = st.columns(5)
+        cols[0].metric("Open", summary.get("open", 0))
+        cols[1].metric("Closed", summary.get("closed", 0))
+        wr = summary.get("win_rate")
+        cols[2].metric("Win rate", f"{wr:.0%}" if wr is not None else "—")
+        cols[3].metric("Total PnL (SOL)", f"{summary.get('total_pnl_sol', 0):.4f}")
+        cols[4].metric("Best multiple", f"{summary.get('best_multiple', 0):.2f}×")
+        st.dataframe(
+            [
+                {
+                    "Opened": token_age(t.get("opened_at")),
+                    "Status": t.get("status"),
+                    "Entry alpha": t.get("entry_alpha_score"),
+                    "Sold": f"{t.get('fraction_sold', 0):.0%}",
+                    "Realized x": t.get("realized_multiple") or "—",
+                    "PnL (SOL)": round(t.get("realized_pnl_sol", 0), 5),
+                    "Peak x": t.get("max_unrealized_multiple") or "—",
+                    "Mint": t.get("mint"),
+                }
+                for t in trades
+            ],
+            use_container_width=True,
+            hide_index=True,
+        )
 
 
 def render_scanner(tokens: List[Dict[str, Any]]) -> None:

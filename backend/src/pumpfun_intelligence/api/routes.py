@@ -9,6 +9,7 @@ from pumpfun_intelligence.alpha import compute_alpha_score
 from pumpfun_intelligence.db.models import (
     ModelEvaluation,
     Outcome,
+    PaperTrade,
     Token,
     TokenEvent,
     TokenFeature,
@@ -670,3 +671,58 @@ async def paper_strategy() -> dict[str, object]:
         ],
         "status": "live/backtest simulation activates once trade ingestion supplies a price series",
     }
+
+
+@router.get("/paper/trades")
+async def paper_trades(
+    request: Request,
+    limit: int = Query(default=100, ge=1, le=500),
+) -> dict[str, object]:
+    """Paper-trade track record: open + closed simulated positions and a summary."""
+    async with request.app.state.database.sessions() as session:
+        rows = list(
+            (
+                await session.execute(
+                    select(PaperTrade).order_by(PaperTrade.opened_at.desc()).limit(limit)
+                )
+            ).scalars().all()
+        )
+
+    def pnl(trade: PaperTrade) -> float:
+        return float(trade.realized_pnl_sol) if trade.realized_pnl_sol is not None else 0.0
+
+    closed = [t for t in rows if t.status != "open"]
+    wins = [t for t in closed if pnl(t) > 0]
+    total_pnl = round(sum(pnl(t) for t in rows), 6)
+    summary = {
+        "open": sum(1 for t in rows if t.status == "open"),
+        "closed": len(closed),
+        "wins": len(wins),
+        "win_rate": round(len(wins) / len(closed), 4) if closed else None,
+        "total_pnl_sol": total_pnl,
+        "best_multiple": round(
+            max((float(t.max_unrealized_multiple or 0) for t in rows), default=0), 4
+        ),
+    }
+    trades = [
+        {
+            "mint": t.mint,
+            "opened_at": t.opened_at,
+            "status": t.status,
+            "entry_alpha_score": t.entry_alpha_score,
+            "entry_market_cap_sol": float(t.entry_market_cap_sol)
+            if t.entry_market_cap_sol is not None
+            else None,
+            "fraction_sold": float(t.fraction_sold),
+            "realized_pnl_sol": pnl(t),
+            "realized_multiple": float(t.realized_multiple)
+            if t.realized_multiple is not None
+            else None,
+            "max_unrealized_multiple": float(t.max_unrealized_multiple)
+            if t.max_unrealized_multiple is not None
+            else None,
+            "reasons": t.reasons,
+        }
+        for t in rows
+    ]
+    return {"summary": summary, "trades": trades}

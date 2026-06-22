@@ -94,11 +94,14 @@ def simulate_position(
     entry_price: float,
     price_series: list[float],
     config: Optional[PaperTradingConfig] = None,
+    force_close: bool = False,
 ) -> SimulatedTrade:
     """Simulate one position over a forward price series and return realized PnL.
 
     Staged take-profits fire as multiples are reached; the final tranche rides
     behind a trailing stop; a hard stop-loss closes everything on a deep drawdown.
+    ``force_close`` sells any remainder at the last observed price (used when a
+    paper position exceeds its max hold).
     """
     config = config or DEFAULT_CONFIG
     effective_entry = _buy_price(entry_price, config.slippage_bps)
@@ -153,6 +156,10 @@ def simulate_position(
                 record_exit("trailing_stop", fraction_remaining, price)
                 status = "trailing_exit"
                 break
+
+    if force_close and status == "open" and fraction_remaining > 1e-9 and price_series:
+        record_exit("max_hold", fraction_remaining, price_series[-1])
+        status = "closed"
 
     if status == "open" and fraction_remaining <= 1e-9:
         status = "closed"
