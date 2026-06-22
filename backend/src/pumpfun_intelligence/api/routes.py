@@ -5,6 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy import case, distinct, func, select
 
+from pumpfun_intelligence.alpha import compute_alpha_score
 from pumpfun_intelligence.db.models import (
     ModelEvaluation,
     Outcome,
@@ -506,6 +507,20 @@ async def research_queue(
             creator_activity_span_seconds=span,
             trade_state=trade_state,
         )
+        reputation = score_creator_wallet(
+            launch_count=int(creator.launch_count),
+            graduated_count=int(creator.graduated_count),
+            activity_span_seconds=span,
+        )
+        market_cap = trade_state.latest_market_cap_sol or token.initial_market_cap_sol
+        alpha = compute_alpha_score(
+            creator=reputation,
+            trade_state=trade_state,
+            structural_risk_score=assessment.score,
+            sniper_buyers=sniper_buyers,
+            market_cap_sol=float(market_cap) if market_cap is not None else None,
+            feed_healthy=request.app.state.feed_health.connected,
+        )
         queue.append(
             {
                 "mint": token.mint,
@@ -532,17 +547,18 @@ async def research_queue(
                 "creator_sold": trade_state.creator_sold,
                 "sniper_buyers": sniper_buyers,
                 "sniper_dominated": sniper_buyers >= 3,
+                "alpha_score": alpha.score,
+                "alpha_rug_risk": alpha.rug_risk,
+                "alpha_alert_eligible": alpha.alert_eligible,
+                "alpha_reasons": alpha.reasons,
+                "alpha_warnings": alpha.warnings,
             }
         )
 
-    # Surface eligible, lowest-risk opportunities first; fall back to risk score.
+    # Headline ranking: alert-eligible first, then by alpha score (best first).
     return sorted(
         queue,
-        key=lambda item: (
-            not item["trade_eligible"],
-            item["structural_risk_score"],
-            item["first_seen_at"],
-        ),
+        key=lambda item: (not item["alpha_alert_eligible"], -item["alpha_score"]),
     )
 
 

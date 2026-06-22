@@ -407,6 +407,8 @@ def render_research_queue() -> None:
             "Name": item.get("name") or "Unknown",
             "Symbol": item.get("symbol") or "—",
             "Age": token_age(item.get("first_seen_at")),
+            "Alpha": item.get("alpha_score", 0),
+            "Alert": "🚨" if item.get("alpha_alert_eligible") else "",
             "Structural risk": item.get("structural_risk_score", 0),
             "Band": str(item.get("risk_band", "—")).replace("_", " "),
             "Trades": item.get("trade_count", 0),
