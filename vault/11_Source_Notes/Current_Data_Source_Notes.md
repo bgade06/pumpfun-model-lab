@@ -1,5 +1,16 @@
 # Current Data Source Notes
 
+## Implemented approach (2026-06-21)
+
+What the live system actually uses (see [[Build_Status]]):
+
+- **Launches + migrations:** PumpPortal free WebSocket (`subscribeNewToken`, `subscribeMigration`). No key, no cost.
+- **Trades:** decoded **free from on-chain** — `logsSubscribe` to the pump.fun program on a public Solana RPC, decoding the Anchor `TradeEvent` (`ingestion/solana_rpc.py`). PumpPortal's trade stream is metered (costs SOL + key), so we don't use it.
+- **Helius — measured NOT viable for free tier:** pump.fun trade volume burns 1M credits in ~5–6 days even with selective per-token streaming, because volume concentrates in the early window. Default stays on the free public RPC; `HELIUS_API_KEY` is supported but left blank.
+- **Selective streaming:** only watch each token's first ~8 min (capped concurrency) → bounded volume/cost, plus raw trade payloads are dropped and pruned after 30 days to bound disk.
+
+The provider reference below is kept for context.
+
 ## PumpPortal
 
 - Provides WebSocket data streams.

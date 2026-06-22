@@ -1,5 +1,17 @@
 # Roadmap
 
+## Status (2026-06-21) — see [[Build_Status]]
+
+- **Phase 0 Setup:** ✅ done (repo, env, Postgres, Redis, logging, tests, Alembic, Docker, deployed to a DigitalOcean droplet).
+- **Phase 1 Data Capture:** ✅ done (PumpPortal launches/migrations + free on-chain Solana RPC trade decoding).
+- **Phase 2 Token State / Features:** ✅ done (trade aggregation, time-windowed features, dynamic completeness).
+- **Phase 3 Wallet Intelligence:** 🟡 partial (creator + trader/sniper scoring done; co-occurrence clustering not built).
+- **Phase 4 Feature Engine:** ✅ done (windows 5/15/30/60/300s, live + backfill).
+- **Phase 5 Outcome Labeling:** ✅ done (graduation + movement/rug/dev-sell; scheduler).
+- **Phase 6 First Model:** 🟡 baseline + evaluation + edge-tracker built; **awaiting data** (~hundreds of graduated-with-trade positives, ~3 days) to confirm real edge. XGBoost not yet.
+- **Phase 7 Paper Trading:** 🟡 engine done (staged exits, stop-loss, filters); PnL backtest blocked on full price paths (we only watch first ~8 min).
+- **Phases 8–9 Live / Productization:** ⛔ not started (live execution intentionally deferred; paper only).
+
 ## Phase 0 — Setup
 
 - Create GitHub repo.
