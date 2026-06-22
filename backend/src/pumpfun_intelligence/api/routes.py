@@ -20,7 +20,7 @@ from pumpfun_intelligence.modeling import (
     dataset_readiness,
     train_and_evaluate_graduation_model,
 )
-from pumpfun_intelligence.paper_trading import DEFAULT_CONFIG
+from pumpfun_intelligence.paper_trading import DEFAULT_CONFIG, expectancy_by_alpha_bucket
 from pumpfun_intelligence.screening import assess_structural_risk
 from pumpfun_intelligence.token_state import aggregate_trades, compute_live_token_state
 from pumpfun_intelligence.wallets import score_creator_wallet, score_trader_wallet
@@ -727,3 +727,34 @@ async def paper_trades(
         for t in rows
     ]
     return {"summary": summary, "trades": trades}
+
+
+@router.get("/paper/expectancy")
+async def paper_expectancy(request: Request) -> dict[str, object]:
+    """Realized expectancy bucketed by entry alpha — does higher alpha actually pay?"""
+    async with request.app.state.database.sessions() as session:
+        rows = (await session.execute(select(PaperTrade))).scalars().all()
+    records = [
+        {
+            "status": t.status,
+            "entry_alpha_score": t.entry_alpha_score,
+            "realized_pnl_sol": float(t.realized_pnl_sol)
+            if t.realized_pnl_sol is not None
+            else 0.0,
+            "realized_multiple": float(t.realized_multiple)
+            if t.realized_multiple is not None
+            else None,
+            "max_unrealized_multiple": float(t.max_unrealized_multiple)
+            if t.max_unrealized_multiple is not None
+            else None,
+        }
+        for t in rows
+    ]
+    buckets = expectancy_by_alpha_bucket(records)
+    return {
+        "buckets": buckets,
+        "note": (
+            "Edge exists only if a higher alpha bucket is net-positive. All-negative "
+            "or flat means the entry signal has no tradeable edge."
+        ),
+    }

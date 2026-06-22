@@ -11,8 +11,9 @@ and activates fully once trade ingestion supplies a real price series; until the
 backtests simply find no closable positions.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 
 
 @dataclass(frozen=True)
@@ -178,6 +179,49 @@ def simulate_position(
         status=status,
         exits=exits,
     )
+
+
+def expectancy_by_alpha_bucket(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Group closed paper trades into 10-point alpha buckets with expectancy stats.
+
+    The decision instrument: does a higher entry alpha actually produce better
+    realized outcomes, and is any bucket net-positive? If every bucket is negative
+    (or higher alpha isn't better), the entry signal has no tradeable edge.
+    """
+    closed = [r for r in records if r.get("status") in ("closed", "stopped")]
+    buckets: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for record in closed:
+        score = int(record.get("entry_alpha_score", 0))
+        buckets[(score // 10) * 10].append(record)
+
+    out: list[dict[str, Any]] = []
+    for start in sorted(buckets):
+        group = buckets[start]
+        pnls = [float(r.get("realized_pnl_sol") or 0) for r in group]
+        mults = [
+            float(r["realized_multiple"])
+            for r in group
+            if r.get("realized_multiple") is not None
+        ]
+        peaks = [
+            float(r["max_unrealized_multiple"])
+            for r in group
+            if r.get("max_unrealized_multiple") is not None
+        ]
+        wins = sum(1 for p in pnls if p > 0)
+        n = len(group)
+        out.append(
+            {
+                "alpha_bucket": f"{start}-{start + 9}",
+                "trades": n,
+                "win_rate": round(wins / n, 4),
+                "total_pnl_sol": round(sum(pnls), 6),
+                "avg_pnl_sol": round(sum(pnls) / n, 6),
+                "avg_realized_multiple": round(sum(mults) / len(mults), 4) if mults else None,
+                "avg_peak_multiple": round(sum(peaks) / len(peaks), 4) if peaks else None,
+            }
+        )
+    return out
 
 
 def backtest(trades: list[SimulatedTrade]) -> dict:

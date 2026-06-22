@@ -223,6 +223,33 @@ def render_paper_trading() -> None:
             hide_index=True,
         )
 
+        st.markdown("**Expectancy by entry alpha** — the edge test")
+        st.caption(
+            "Edge exists only if a higher-alpha bucket is net-positive. All-negative "
+            "or flat = the entry signal has no tradeable edge (a valid, money-saving answer)."
+        )
+        exp: Dict[str, Any] = safe_api_get("/paper/expectancy", {})
+        buckets = exp.get("buckets", []) if exp else []
+        if not buckets:
+            st.info("Not enough closed trades yet.")
+        else:
+            st.dataframe(
+                [
+                    {
+                        "Alpha bucket": b["alpha_bucket"],
+                        "Trades": b["trades"],
+                        "Win rate": f"{b['win_rate']:.0%}",
+                        "Avg PnL (SOL)": b["avg_pnl_sol"],
+                        "Total PnL (SOL)": b["total_pnl_sol"],
+                        "Avg realized x": b["avg_realized_multiple"] or "—",
+                        "Avg peak x": b["avg_peak_multiple"] or "—",
+                    }
+                    for b in buckets
+                ],
+                use_container_width=True,
+                hide_index=True,
+            )
+
 
 def render_scanner(tokens: List[Dict[str, Any]]) -> None:
     st.subheader("Live token scanner")

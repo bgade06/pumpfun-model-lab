@@ -2,6 +2,7 @@ from pumpfun_intelligence.paper_trading import (
     PaperTradingConfig,
     backtest,
     evaluate_entry,
+    expectancy_by_alpha_bucket,
     simulate_position,
 )
 
@@ -105,6 +106,24 @@ def test_backtest_aggregates_closed_trades() -> None:
     assert report["trades"] == 2
     assert 0 <= report["win_rate"] <= 1
     assert "total_pnl_sol" in report
+
+
+def test_expectancy_by_alpha_bucket() -> None:
+    records = [
+        {"status": "closed", "entry_alpha_score": 72, "realized_pnl_sol": 0.02,
+         "realized_multiple": 1.4, "max_unrealized_multiple": 1.8},
+        {"status": "stopped", "entry_alpha_score": 75, "realized_pnl_sol": -0.03,
+         "realized_multiple": 0.4, "max_unrealized_multiple": 1.0},
+        {"status": "stopped", "entry_alpha_score": 84, "realized_pnl_sol": -0.02,
+         "realized_multiple": 0.5, "max_unrealized_multiple": 1.05},
+        {"status": "open", "entry_alpha_score": 88, "realized_pnl_sol": 0.0,
+         "realized_multiple": None, "max_unrealized_multiple": 1.2},
+    ]
+    by = {b["alpha_bucket"]: b for b in expectancy_by_alpha_bucket(records)}
+    assert by["70-79"]["trades"] == 2
+    assert by["70-79"]["win_rate"] == 0.5
+    assert by["80-89"]["trades"] == 1  # the open position is excluded
+    assert by["80-89"]["total_pnl_sol"] == -0.02
 
 
 def test_backtest_handles_no_closable_trades() -> None:
