@@ -16,9 +16,15 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pumpfun_intelligence.alpha import compute_alpha_score
+from pumpfun_intelligence.config import Settings
 from pumpfun_intelligence.db.models import PaperTrade, Token, TokenEvent
 from pumpfun_intelligence.db.session import Database
 from pumpfun_intelligence.events import EventType
+from pumpfun_intelligence.notifications import (
+    format_entry_alert,
+    format_exit_alert,
+    send_telegram,
+)
 from pumpfun_intelligence.paper_trading import DEFAULT_CONFIG, PaperTradingConfig, simulate_position
 from pumpfun_intelligence.screening import assess_structural_risk
 from pumpfun_intelligence.token_state import aggregate_trades
@@ -38,11 +44,13 @@ async def open_due_paper_trades(
     session: AsyncSession,
     config: Optional[PaperTradingConfig] = None,
     now: Optional[datetime] = None,
+    settings: Optional[Settings] = None,
 ) -> int:
     """Open a paper position for each recent alert-eligible token not already held."""
     config = config or DEFAULT_CONFIG
     now = now or datetime.now(timezone.utc)
     cutoff = now - timedelta(minutes=ENTRY_LOOKBACK_MINUTES)
+    alerts: list[str] = []
 
     held = {row[0] for row in (await session.execute(select(PaperTrade.mint))).all()}
     candidates = [
@@ -134,9 +142,23 @@ async def open_due_paper_trades(
             )
             opened += 1
             logger.info("paper entry %s alpha=%s mc=%s", token.mint, alpha.score, market_cap)
+            alerts.append(
+                format_entry_alert(
+                    name=token.name,
+                    symbol=token.symbol,
+                    mint=token.mint,
+                    market_cap_sol=_f(market_cap),
+                    alpha_score=alpha.score,
+                    reasons=alpha.reasons,
+                    warnings=alpha.warnings,
+                )
+            )
 
     if opened:
         await session.commit()
+    if settings is not None:
+        for text in alerts:
+            await send_telegram(settings, text)
     return opened
 
 
@@ -144,6 +166,7 @@ async def monitor_paper_positions(
     session: AsyncSession,
     config: Optional[PaperTradingConfig] = None,
     now: Optional[datetime] = None,
+    settings: Optional[Settings] = None,
 ) -> int:
     """Update each open position from its post-entry price series; close on exit."""
     config = config or DEFAULT_CONFIG
@@ -153,6 +176,7 @@ async def monitor_paper_positions(
     ).scalars().all()
 
     updated = 0
+    just_closed: list[PaperTrade] = []
     for position in positions:
         if position.entry_market_cap_sol is None:
             continue
@@ -190,25 +214,41 @@ async def monitor_paper_positions(
         if result.status != "open":
             position.status = "stopped" if result.status == "stopped" else "closed"
             position.closed_at = now
+            just_closed.append(position)
         updated += 1
 
     if updated:
         await session.commit()
+    if settings is not None:
+        for position in just_closed:
+            token = await session.get(Token, position.mint)
+            await send_telegram(
+                settings,
+                format_exit_alert(
+                    name=token.name if token else None,
+                    symbol=token.symbol if token else None,
+                    mint=position.mint,
+                    status=position.status,
+                    realized_multiple=_f(position.realized_multiple),
+                    realized_pnl_sol=_f(position.realized_pnl_sol) or 0.0,
+                ),
+            )
     return updated
 
 
 async def run_paper_trading_scheduler(
     database: Database,
     config: Optional[PaperTradingConfig] = None,
+    settings: Optional[Settings] = None,
     interval_seconds: float = 20,
 ) -> None:
     config = config or DEFAULT_CONFIG
     while True:
         try:
             async with database.sessions() as session:
-                await open_due_paper_trades(session, config)
+                await open_due_paper_trades(session, config, settings=settings)
             async with database.sessions() as session:
-                await monitor_paper_positions(session, config)
+                await monitor_paper_positions(session, config, settings=settings)
         except asyncio.CancelledError:
             raise
         except Exception:

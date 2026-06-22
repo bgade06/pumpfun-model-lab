@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
         run_model_eval_scheduler(database), name="model-eval-scheduler"
     )
     app.state.paper_task = asyncio.create_task(
-        run_paper_trading_scheduler(database), name="paper-trading-scheduler"
+        run_paper_trading_scheduler(database, settings=settings), name="paper-trading-scheduler"
     )
     app.state.maintenance_task = asyncio.create_task(
         run_maintenance_scheduler(database, settings.trade_event_retention_days),
