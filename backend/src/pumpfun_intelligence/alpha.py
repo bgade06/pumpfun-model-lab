@@ -43,6 +43,7 @@ def compute_alpha_score(
     sniper_buyers: int = 0,
     market_cap_sol: Optional[float] = None,
     feed_healthy: bool = True,
+    alert_min_score: int = ALERT_MIN_ALPHA,
 ) -> AlphaScore:
     reasons: list[str] = []
     warnings: list[str] = []
@@ -125,7 +126,7 @@ def compute_alpha_score(
         reasons.append("no strong positive signals yet")
 
     alert_eligible = (
-        score >= ALERT_MIN_ALPHA
+        score >= alert_min_score
         and rug_risk_score <= ALERT_MAX_RUG
         and (top is None or top < ALERT_MAX_TOP_HOLDER_SHARE)
         and (market_cap_sol is None or market_cap_sol <= ALERT_MAX_MARKET_CAP_SOL)

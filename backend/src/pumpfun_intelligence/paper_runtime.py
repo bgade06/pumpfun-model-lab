@@ -15,7 +15,7 @@ from typing import Any, Optional
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pumpfun_intelligence.alpha import compute_alpha_score
+from pumpfun_intelligence.alpha import ALERT_MIN_ALPHA, compute_alpha_score
 from pumpfun_intelligence.config import Settings
 from pumpfun_intelligence.db.models import PaperTrade, Token, TokenEvent
 from pumpfun_intelligence.db.session import Database
@@ -124,6 +124,7 @@ async def open_due_paper_trades(
             structural_risk_score=risk.score,
             market_cap_sol=_f(market_cap),
             feed_healthy=True,
+            alert_min_score=settings.alpha_alert_min_score if settings else ALERT_MIN_ALPHA,
         )
         if alpha.alert_eligible:
             session.add(

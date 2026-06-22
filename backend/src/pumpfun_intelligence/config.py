@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # labels are already derived by then). 0 disables pruning. Must exceed the
     # trader scoring lookback (7d) so recent behavior is preserved.
     trade_event_retention_days: int = Field(default=30, ge=0)
+    # Minimum alpha score to fire an alert / open a paper position. Lower it to
+    # exercise the loop on current data; raise it for production selectivity.
+    alpha_alert_min_score: int = Field(default=80, ge=0, le=100)
     # A non-migrated token observed for at least this long is labeled as not
     # graduating. Pump.fun tokens that graduate almost always do so well within
     # this window; tune as more outcome data accumulates.

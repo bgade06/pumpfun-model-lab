@@ -521,6 +521,7 @@ async def research_queue(
             sniper_buyers=sniper_buyers,
             market_cap_sol=float(market_cap) if market_cap is not None else None,
             feed_healthy=request.app.state.feed_health.connected,
+            alert_min_score=request.app.state.settings.alpha_alert_min_score,
         )
         queue.append(
             {
