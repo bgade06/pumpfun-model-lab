@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pumpfun_intelligence.db.models import ModelEvaluation, Outcome, TokenFeature
@@ -280,50 +280,50 @@ async def build_training_rows(
         await session.execute(select(Outcome.mint, Outcome.graduated, Outcome.graduated_at))
     ).all()
     labels = {mint: graduated for mint, graduated, _ in label_rows}
-    graduated_at = {mint: ga for mint, grad, ga in label_rows if grad and ga is not None}
     if not labels:
         return []
 
-    feature_result = await session.execute(
-        select(
-            TokenFeature.mint,
-            TokenFeature.feature_window_seconds,
-            TokenFeature.features,
-            TokenFeature.computed_at,
-        ).order_by(TokenFeature.mint, TokenFeature.feature_window_seconds)
+    # Decide which mints to train on BEFORE touching the (large) feature table:
+    # keep every positive, sample negatives. Pure-Python logistic, so a bounded,
+    # roughly balanced set keeps training fast and CPU-cheap on a small host.
+    positive_mints = [m for m, grad in labels.items() if grad]
+    negative_mints = [m for m, grad in labels.items() if not grad]
+    max_negatives = max(2000, len(positive_mints) * 8)
+    if len(negative_mints) > max_negatives:
+        negative_mints = random.Random(42).sample(negative_mints, max_negatives)
+    keep = set(positive_mints) | set(negative_mints)
+    if not keep:
+        return []
+
+    # One row per kept mint — its widest PRE-graduation feature window — chosen in
+    # SQL (DISTINCT ON) so we never load the whole feature table into the loop.
+    # The leakage guard (computed_at < graduated_at) is pushed into the WHERE.
+    stmt = (
+        select(TokenFeature.mint, TokenFeature.features, TokenFeature.computed_at)
+        .join(Outcome, Outcome.mint == TokenFeature.mint)
+        .where(
+            TokenFeature.mint.in_(keep),
+            or_(
+                Outcome.graduated.is_(False),
+                Outcome.graduated_at.is_(None),
+                TokenFeature.computed_at < Outcome.graduated_at,
+            ),
+        )
+        .order_by(TokenFeature.mint, TokenFeature.feature_window_seconds.desc())
+        .distinct(TokenFeature.mint)
     )
+    if feature_window_seconds is not None:
+        stmt = stmt.where(TokenFeature.feature_window_seconds == feature_window_seconds)
 
-    chosen: dict[str, Any] = {}
-    for mint, window, features, computed_at in feature_result.all():
-        if mint not in labels:
-            continue
-        if feature_window_seconds is not None and window != feature_window_seconds:
-            continue
-        # No leakage: drop feature rows computed at/after graduation (fast graduators
-        # whose late window would otherwise include the graduation pump).
-        if mint in graduated_at and computed_at >= graduated_at[mint]:
-            continue
-        # Rows are ordered by window ascending, so the last write keeps the widest.
-        chosen[mint] = (features, computed_at)
-
-    rows = [
+    return [
         TrainingRow(
             mint=mint,
             features=extract_features(features),
             label=1 if labels[mint] else 0,
             computed_at=computed_at,
         )
-        for mint, (features, computed_at) in chosen.items()
+        for mint, features, computed_at in (await session.execute(stmt)).all()
     ]
-
-    # Cap negatives for fast, CPU-cheap training (pure-Python logistic). All
-    # positives are kept; AUC is rank-based so it stays honest under sampling.
-    positives = [r for r in rows if r.label == 1]
-    negatives = [r for r in rows if r.label == 0]
-    max_negatives = max(2000, len(positives) * 8)
-    if len(negatives) > max_negatives:
-        negatives = random.Random(42).sample(negatives, max_negatives)
-    return positives + negatives
 
 
 def _to_decimal(value: Any) -> Optional[Decimal]:
