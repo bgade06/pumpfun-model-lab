@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+import random
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -305,7 +306,7 @@ async def build_training_rows(
         # Rows are ordered by window ascending, so the last write keeps the widest.
         chosen[mint] = (features, computed_at)
 
-    return [
+    rows = [
         TrainingRow(
             mint=mint,
             features=extract_features(features),
@@ -314,6 +315,15 @@ async def build_training_rows(
         )
         for mint, (features, computed_at) in chosen.items()
     ]
+
+    # Cap negatives for fast, CPU-cheap training (pure-Python logistic). All
+    # positives are kept; AUC is rank-based so it stays honest under sampling.
+    positives = [r for r in rows if r.label == 1]
+    negatives = [r for r in rows if r.label == 0]
+    max_negatives = max(2000, len(positives) * 8)
+    if len(negatives) > max_negatives:
+        negatives = random.Random(42).sample(negatives, max_negatives)
+    return positives + negatives
 
 
 def _to_decimal(value: Any) -> Optional[Decimal]:
