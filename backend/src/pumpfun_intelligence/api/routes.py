@@ -1,4 +1,6 @@
 import asyncio
+import json
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -34,6 +36,27 @@ TRADER_LOOKBACK = timedelta(days=7)
 # Training the baseline is cheap but not free; cache the evaluation briefly so the
 # auto-refreshing dashboard does not retrain on every poll.
 _MODEL_EVAL_TTL_SECONDS = 60
+_SOL_PRICE_TTL_SECONDS = 120
+
+
+async def _sol_usd_price(state) -> Optional[float]:
+    """Cached SOL/USD spot (Coinbase — works from US IPs, unlike Binance)."""
+    now = datetime.now(timezone.utc)
+    cached = getattr(state, "sol_price_cache", None)
+    if cached and (now - cached["at"]).total_seconds() < _SOL_PRICE_TTL_SECONDS:
+        return cached["usd"]
+
+    def _fetch() -> float:
+        url = "https://api.coinbase.com/v2/prices/SOL-USD/spot"
+        with urllib.request.urlopen(url, timeout=8) as response:
+            return float(json.loads(response.read())["data"]["amount"])
+
+    try:
+        price = await asyncio.to_thread(_fetch)
+    except Exception:
+        price = cached["usd"] if cached else None
+    state.sol_price_cache = {"at": now, "usd": price}
+    return price
 
 router = APIRouter()
 
@@ -681,10 +704,11 @@ async def paper_trades(
 ) -> dict[str, object]:
     """Paper-trade track record: open + closed simulated positions and a summary."""
     async with request.app.state.database.sessions() as session:
+        # Summary aggregates over ALL trades; only the returned list is limited.
         rows = list(
             (
                 await session.execute(
-                    select(PaperTrade).order_by(PaperTrade.opened_at.desc()).limit(limit)
+                    select(PaperTrade).order_by(PaperTrade.opened_at.desc())
                 )
             ).scalars().all()
         )
@@ -695,12 +719,15 @@ async def paper_trades(
     closed = [t for t in rows if t.status != "open"]
     wins = [t for t in closed if pnl(t) > 0]
     total_pnl = round(sum(pnl(t) for t in rows), 6)
+    sol_usd = await _sol_usd_price(request.app.state)
     summary = {
         "open": sum(1 for t in rows if t.status == "open"),
         "closed": len(closed),
         "wins": len(wins),
         "win_rate": round(len(wins) / len(closed), 4) if closed else None,
         "total_pnl_sol": total_pnl,
+        "sol_usd_price": round(sol_usd, 2) if sol_usd else None,
+        "total_pnl_usd": round(total_pnl * sol_usd, 2) if sol_usd else None,
         "best_multiple": round(
             max((float(t.max_unrealized_multiple or 0) for t in rows), default=0), 4
         ),
@@ -724,7 +751,7 @@ async def paper_trades(
             else None,
             "reasons": t.reasons,
         }
-        for t in rows
+        for t in rows[:limit]
     ]
     return {"summary": summary, "trades": trades}
 

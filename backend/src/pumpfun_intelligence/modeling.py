@@ -275,8 +275,11 @@ async def build_training_rows(
     """Assemble one labeled training row per token by joining its features to its
     graduation outcome. Uses the widest available feature window per token (most
     observation) unless a specific window is requested."""
-    label_result = await session.execute(select(Outcome.mint, Outcome.graduated))
-    labels = {mint: graduated for mint, graduated in label_result.all()}
+    label_rows = (
+        await session.execute(select(Outcome.mint, Outcome.graduated, Outcome.graduated_at))
+    ).all()
+    labels = {mint: graduated for mint, graduated, _ in label_rows}
+    graduated_at = {mint: ga for mint, grad, ga in label_rows if grad and ga is not None}
     if not labels:
         return []
 
@@ -294,6 +297,10 @@ async def build_training_rows(
         if mint not in labels:
             continue
         if feature_window_seconds is not None and window != feature_window_seconds:
+            continue
+        # No leakage: drop feature rows computed at/after graduation (fast graduators
+        # whose late window would otherwise include the graduation pump).
+        if mint in graduated_at and computed_at >= graduated_at[mint]:
             continue
         # Rows are ordered by window ascending, so the last write keeps the widest.
         chosen[mint] = (features, computed_at)

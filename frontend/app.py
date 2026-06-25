@@ -198,13 +198,20 @@ def render_paper_trading() -> None:
             "automatically once a token scores high enough."
         )
     else:
-        cols = st.columns(5)
+        usd = summary.get("total_pnl_usd")
+        sol_px = summary.get("sol_usd_price")
+        cols = st.columns(6)
         cols[0].metric("Open", summary.get("open", 0))
         cols[1].metric("Closed", summary.get("closed", 0))
         wr = summary.get("win_rate")
         cols[2].metric("Win rate", f"{wr:.0%}" if wr is not None else "—")
-        cols[3].metric("Total PnL (SOL)", f"{summary.get('total_pnl_sol', 0):.4f}")
-        cols[4].metric("Best multiple", f"{summary.get('best_multiple', 0):.2f}×")
+        cols[3].metric("Net PnL (SOL)", f"{summary.get('total_pnl_sol', 0):.4f}")
+        cols[4].metric(
+            "Net PnL (USD)",
+            f"${usd:,.2f}" if usd is not None else "—",
+            help=f"SOL ${sol_px}" if sol_px else None,
+        )
+        cols[5].metric("Best multiple", f"{summary.get('best_multiple', 0):.2f}×")
         st.dataframe(
             [
                 {

@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # Minimum alpha score to fire an alert / open a paper position. Lower it to
     # exercise the loop on current data; raise it for production selectivity.
     alpha_alert_min_score: int = Field(default=80, ge=0, le=100)
+    # How long a paper position is held before force-closing at the last price.
+    # pump.fun moves play out over hours; too short truncates winners mid-run.
+    paper_max_hold_seconds: float = Field(default=21600, gt=0)  # 6 hours
     # A non-migrated token observed for at least this long is labeled as not
     # graduating. Pump.fun tokens that graduate almost always do so well within
     # this window; tune as more outcome data accumulates.

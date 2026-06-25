@@ -197,7 +197,8 @@ async def monitor_paper_positions(
         if not series:
             continue
 
-        force = (now - position.opened_at).total_seconds() >= MAX_HOLD_SECONDS
+        max_hold = settings.paper_max_hold_seconds if settings else MAX_HOLD_SECONDS
+        force = (now - position.opened_at).total_seconds() >= max_hold
         result = simulate_position(
             float(position.entry_market_cap_sol), series, config, force_close=force
         )
