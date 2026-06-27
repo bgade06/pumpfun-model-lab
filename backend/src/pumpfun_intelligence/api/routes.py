@@ -676,12 +676,19 @@ async def paper_strategy() -> dict[str, object]:
     config = DEFAULT_CONFIG
     return {
         "mode": "paper",
+        "strategy_name": config.strategy_name,
         "max_position_sol": config.max_position_sol,
         "slippage_bps": config.slippage_bps,
         "priority_fee_sol": config.priority_fee_sol,
         "stop_loss_drawdown": config.stop_loss_drawdown,
         "trailing_stop_drawdown": config.trailing_stop_drawdown,
+        "min_alpha_score": config.min_alpha_score,
+        "min_net_sol_flow": config.min_net_sol_flow,
+        "min_bonding_curve_progress": config.min_bonding_curve_progress,
         "min_model_score": config.min_model_score,
+        "require_model_score": config.require_model_score,
+        "min_expected_return_score": config.min_expected_return_score,
+        "require_expected_return_score": config.require_expected_return_score,
         "max_top_holder_share": config.max_top_holder_share,
         "take_profit_ladder": [
             {"multiple": multiple, "fraction": fraction}
@@ -689,9 +696,13 @@ async def paper_strategy() -> dict[str, object]:
         ],
         "entry_filters": [
             "token trade-eligible from screening",
-            "model graduation score at or above threshold",
+            "alpha score at or above strategy floor",
+            "net SOL inflow at or above strategy floor",
+            "bonding curve progress at or above strategy floor",
             "creator did not sell early",
             "top holder concentration below cap",
+            "model graduation score at or above threshold",
+            "expected-return score at or above threshold",
         ],
         "status": "live/backtest simulation activates once trade ingestion supplies a price series",
     }

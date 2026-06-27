@@ -68,6 +68,11 @@ def safe_api_get(path: str, fallback: Any, timeout: float = 6) -> Any:
         return fallback
 
 
+def api_is_ready() -> bool:
+    health: Dict[str, Any] = safe_api_get("/health/ready", {}, timeout=3)
+    return health.get("status") == "ready" and bool(health.get("database"))
+
+
 def token_age(value: Optional[str]) -> str:
     if not value:
         return "—"
@@ -103,10 +108,12 @@ with st.sidebar:
 
 @st.fragment(run_every=5)
 def render_dashboard() -> None:
-    summary: Dict[str, Any] = safe_api_get("/dashboard/summary", {})
+    api_online = api_is_ready()
+    summary: Dict[str, Any] = (
+        safe_api_get("/dashboard/summary", {}, timeout=30) if api_online else {}
+    )
     feed: Dict[str, Any] = safe_api_get("/feed/status", {})
     tokens: List[Dict[str, Any]] = safe_api_get("/tokens?limit=100", [])
-    api_online = bool(summary)
 
     st.markdown(
         f"""
@@ -122,6 +129,12 @@ def render_dashboard() -> None:
 
     if not api_online:
         st.error(f"Backend unavailable at `{API_URL}`. Start FastAPI before using the dashboard.")
+        return
+    if not summary:
+        st.warning(
+            "Backend is online, but the summary query is still catching up. "
+            "Refresh in a moment."
+        )
         return
 
     metrics = st.columns(6)

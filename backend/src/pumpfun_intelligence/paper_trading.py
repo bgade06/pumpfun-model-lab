@@ -13,24 +13,35 @@ backtests simply find no closable positions.
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any, Optional
 
 
 @dataclass(frozen=True)
 class PaperTradingConfig:
+    # Strategy identity for dashboards and future A/B paper experiments.
+    strategy_name: str = "selective_momentum_v1"
     # Position sizing starts tiny per the vault's progression (paper first).
     max_position_sol: float = 0.05
     slippage_bps: int = 300  # 3% assumed slippage on Pump.fun thin liquidity
     priority_fee_sol: float = 0.0001
     stop_loss_drawdown: float = 0.5  # exit remainder if down 50% from entry
-    # (multiple, fraction_of_position) staged take-profits.
+    # (multiple, fraction_of_position) staged take-profits. The first rung is
+    # deliberately early: live data shows many candidates reach 1.25-1.5x and
+    # then fade before the old 2x first take-profit.
     take_profit_ladder: tuple[tuple[float, float], ...] = (
+        (1.25, 0.25),
+        (1.5, 0.25),
         (2.0, 0.25),
-        (3.0, 0.25),
-        (5.0, 0.25),
     )
     trailing_stop_drawdown: float = 0.3  # final tranche trails 30% off peak
+    min_alpha_score: int = 80
+    min_net_sol_flow: float = 20.0
+    min_bonding_curve_progress: float = 0.6
     min_model_score: float = 0.5  # graduation-probability entry threshold
+    require_model_score: bool = True
+    min_expected_return_score: float = 0.55
+    require_expected_return_score: bool = True
     max_top_holder_share: float = 0.35
 
 
@@ -50,6 +61,9 @@ def evaluate_entry(
     model_score: Optional[float],
     creator_sold: bool = False,
     top_holder_share: Optional[float] = None,
+    net_sol_flow: Optional[float | Decimal] = None,
+    bonding_curve_progress: Optional[float | Decimal] = None,
+    expected_return_score: Optional[float] = None,
     config: Optional[PaperTradingConfig] = None,
 ) -> EntryDecision:
     """Apply the vault's entry filters. All must pass to enter."""
@@ -61,10 +75,38 @@ def evaluate_entry(
         reasons.append("dev sold early")
     if top_holder_share is not None and top_holder_share >= config.max_top_holder_share:
         reasons.append(f"top holder concentration {top_holder_share:.0%} too high")
+    if net_sol_flow is None or float(net_sol_flow) < config.min_net_sol_flow:
+        value = "missing" if net_sol_flow is None else f"{float(net_sol_flow):.2f}"
+        reasons.append(
+            f"net SOL flow {value} below {config.min_net_sol_flow:.2f}"
+        )
+    if (
+        bonding_curve_progress is None
+        or float(bonding_curve_progress) < config.min_bonding_curve_progress
+    ):
+        value = (
+            "missing"
+            if bonding_curve_progress is None
+            else f"{float(bonding_curve_progress):.0%}"
+        )
+        reasons.append(
+            f"bonding curve progress {value} below "
+            f"{config.min_bonding_curve_progress:.0%}"
+        )
     if model_score is not None and model_score < config.min_model_score:
         reasons.append(f"model score {model_score:.2f} below {config.min_model_score:.2f}")
-    if model_score is None:
+    if config.require_model_score and model_score is None:
         reasons.append("no model score available")
+    if (
+        expected_return_score is not None
+        and expected_return_score < config.min_expected_return_score
+    ):
+        reasons.append(
+            f"expected return score {expected_return_score:.2f} below "
+            f"{config.min_expected_return_score:.2f}"
+        )
+    if config.require_expected_return_score and expected_return_score is None:
+        reasons.append("no expected return score available")
     enter = not reasons
     if enter:
         reasons.append("passed all entry filters")

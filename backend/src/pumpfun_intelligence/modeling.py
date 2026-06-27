@@ -10,12 +10,13 @@ from typing import Any, Optional
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pumpfun_intelligence.db.models import ModelEvaluation, Outcome, TokenFeature
+from pumpfun_intelligence.db.models import ModelEvaluation, Outcome, PaperTrade, TokenFeature
 from pumpfun_intelligence.db.session import Database
 
 logger = logging.getLogger(__name__)
 
 MODEL_VERSION = "logistic_baseline_v0"
+RETURN_MODEL_VERSION = "paper_return_logistic_v0"
 
 # Numeric and boolean feature columns pulled out of the TokenFeature JSON blob.
 # Missing values (e.g. trade signals before ingestion is on) default to 0.
@@ -180,6 +181,21 @@ def train_logistic(
     return LogisticModel(weights=weights, bias=bias, mean=mean, std=std)
 
 
+def train_graduation_model(rows: list[TrainingRow]) -> Optional[LogisticModel]:
+    """Fit the production graduation scorer on all currently usable rows."""
+    if not rows:
+        return None
+    labels = [row.label for row in rows]
+    if not any(labels) or all(labels):
+        return None
+    return train_logistic(rows)
+
+
+def train_expected_return_model(rows: list[TrainingRow]) -> Optional[LogisticModel]:
+    """Fit a scorer for profitable paper-trade outcomes."""
+    return train_graduation_model(rows)
+
+
 def _stddev(values: list[float], mean: float) -> float:
     if len(values) < 2:
         return 0.0
@@ -243,7 +259,11 @@ def train_and_evaluate_graduation_model(
         summary["note"] = "need positives in the chronological train split to fit a model"
         return summary
 
-    model = train_logistic(train)
+    model = train_graduation_model(train)
+    if model is None:
+        summary["status"] = "insufficient_signal"
+        summary["note"] = "need both positive and negative labels in the train split"
+        return summary
     test_scores = [model.predict_proba(r.features) for r in test]
     test_labels = [r.label for r in test]
     base_rate = sum(test_labels) / len(test_labels)
@@ -323,6 +343,48 @@ async def build_training_rows(
             computed_at=computed_at,
         )
         for mint, features, computed_at in (await session.execute(stmt)).all()
+    ]
+
+
+async def build_expected_return_rows(session: AsyncSession) -> list[TrainingRow]:
+    """Train rows from closed paper trades using the latest pre-entry features.
+
+    Label is 1 when the simulated trade realized positive PnL. This is not a
+    perfect market-wide return model yet because it reflects the historical entry
+    policy, but it is a useful live guardrail against setups that looked like
+    graduates but still lost money under our exit rules.
+    """
+    stmt = (
+        select(
+            PaperTrade.mint,
+            PaperTrade.realized_pnl_sol,
+            PaperTrade.opened_at,
+            TokenFeature.features,
+            TokenFeature.computed_at,
+        )
+        .join(TokenFeature, TokenFeature.mint == PaperTrade.mint)
+        .where(
+            PaperTrade.status != "open",
+            PaperTrade.realized_pnl_sol.is_not(None),
+            TokenFeature.computed_at <= PaperTrade.opened_at,
+        )
+        .order_by(
+            PaperTrade.mint,
+            TokenFeature.feature_window_seconds.desc(),
+            TokenFeature.computed_at.desc(),
+        )
+        .distinct(PaperTrade.mint)
+    )
+    return [
+        TrainingRow(
+            mint=mint,
+            features=extract_features(features),
+            label=1 if realized_pnl_sol and realized_pnl_sol > 0 else 0,
+            computed_at=opened_at,
+        )
+        for mint, realized_pnl_sol, opened_at, features, _computed_at in (
+            await session.execute(stmt)
+        ).all()
     ]
 
 

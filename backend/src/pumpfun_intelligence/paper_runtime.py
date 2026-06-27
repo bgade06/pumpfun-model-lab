@@ -8,6 +8,7 @@ and closes it out — building a track record so strategy expectancy can be judg
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional
@@ -17,15 +18,28 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pumpfun_intelligence.alpha import ALERT_MIN_ALPHA, compute_alpha_score
 from pumpfun_intelligence.config import Settings
-from pumpfun_intelligence.db.models import PaperTrade, Token, TokenEvent
+from pumpfun_intelligence.db.models import PaperTrade, Token, TokenEvent, TokenFeature
 from pumpfun_intelligence.db.session import Database
 from pumpfun_intelligence.events import EventType
+from pumpfun_intelligence.modeling import (
+    LogisticModel,
+    build_expected_return_rows,
+    build_training_rows,
+    extract_features,
+    train_expected_return_model,
+    train_graduation_model,
+)
 from pumpfun_intelligence.notifications import (
     format_entry_alert,
     format_exit_alert,
     send_telegram,
 )
-from pumpfun_intelligence.paper_trading import DEFAULT_CONFIG, PaperTradingConfig, simulate_position
+from pumpfun_intelligence.paper_trading import (
+    DEFAULT_CONFIG,
+    PaperTradingConfig,
+    evaluate_entry,
+    simulate_position,
+)
 from pumpfun_intelligence.screening import assess_structural_risk
 from pumpfun_intelligence.token_state import aggregate_trades
 from pumpfun_intelligence.wallets import score_creator_wallet
@@ -34,10 +48,89 @@ logger = logging.getLogger(__name__)
 
 ENTRY_LOOKBACK_MINUTES = 30
 MAX_HOLD_SECONDS = 7200  # 2h, then force-close the remainder at the last price
+MODEL_CACHE_TTL_SECONDS = 600
+
+
+@dataclass
+class _ModelCache:
+    trained_at: datetime
+    model: Optional[LogisticModel]
+
+
+_MODEL_CACHE: Optional[_ModelCache] = None
+_RETURN_MODEL_CACHE: Optional[_ModelCache] = None
 
 
 def _f(value: Any) -> Optional[float]:
     return float(value) if value is not None else None
+
+
+async def _cached_graduation_model(
+    session: AsyncSession, now: datetime
+) -> Optional[LogisticModel]:
+    global _MODEL_CACHE
+    if (
+        _MODEL_CACHE is not None
+        and (now - _MODEL_CACHE.trained_at).total_seconds() < MODEL_CACHE_TTL_SECONDS
+    ):
+        return _MODEL_CACHE.model
+
+    rows = await build_training_rows(session)
+    model = await asyncio.to_thread(train_graduation_model, rows)
+    _MODEL_CACHE = _ModelCache(trained_at=now, model=model)
+    if model is None:
+        logger.info("graduation model unavailable for paper entries: insufficient signal")
+    else:
+        logger.info("graduation model refreshed for paper entries on %d rows", len(rows))
+    return model
+
+
+async def _cached_return_model(
+    session: AsyncSession, now: datetime
+) -> Optional[LogisticModel]:
+    global _RETURN_MODEL_CACHE
+    if (
+        _RETURN_MODEL_CACHE is not None
+        and (now - _RETURN_MODEL_CACHE.trained_at).total_seconds()
+        < MODEL_CACHE_TTL_SECONDS
+    ):
+        return _RETURN_MODEL_CACHE.model
+
+    rows = await build_expected_return_rows(session)
+    model = await asyncio.to_thread(train_expected_return_model, rows)
+    _RETURN_MODEL_CACHE = _ModelCache(trained_at=now, model=model)
+    if model is None:
+        logger.info("expected-return model unavailable: insufficient paper outcomes")
+    else:
+        logger.info("expected-return model refreshed for paper entries on %d rows", len(rows))
+    return model
+
+
+async def _latest_feature_payloads(
+    session: AsyncSession, mints: list[str]
+) -> dict[str, dict[str, Any]]:
+    if not mints:
+        return {}
+    rows = (
+        await session.execute(
+            select(
+                TokenFeature.mint,
+                TokenFeature.feature_window_seconds,
+                TokenFeature.computed_at,
+                TokenFeature.features,
+            )
+            .where(TokenFeature.mint.in_(mints))
+            .order_by(
+                TokenFeature.mint,
+                TokenFeature.feature_window_seconds.desc(),
+                TokenFeature.computed_at.desc(),
+            )
+        )
+    ).all()
+    payloads: dict[str, dict[str, Any]] = {}
+    for mint, _window, _computed_at, features in rows:
+        payloads.setdefault(mint, features)
+    return payloads
 
 
 async def open_due_paper_trades(
@@ -63,6 +156,9 @@ async def open_due_paper_trades(
     if not candidates:
         return 0
 
+    model = await _cached_graduation_model(session, now)
+    return_model = await _cached_return_model(session, now)
+
     creator_rows = (
         await session.execute(
             select(
@@ -79,6 +175,7 @@ async def open_due_paper_trades(
     creators = {row.creator_wallet: row for row in creator_rows}
 
     mints = [token.mint for token in candidates]
+    feature_payloads = await _latest_feature_payloads(session, mints)
     trades_by_mint: dict[str, list[TokenEvent]] = {}
     for trade in (
         await session.execute(
@@ -124,9 +221,33 @@ async def open_due_paper_trades(
             structural_risk_score=risk.score,
             market_cap_sol=_f(market_cap),
             feed_healthy=True,
-            alert_min_score=settings.alpha_alert_min_score if settings else ALERT_MIN_ALPHA,
+            alert_min_score=max(
+                settings.alpha_alert_min_score if settings else ALERT_MIN_ALPHA,
+                config.min_alpha_score,
+            ),
         )
-        if alpha.alert_eligible:
+        feature_payload = feature_payloads.get(token.mint)
+        model_score = (
+            model.predict_proba(extract_features(feature_payload))
+            if model is not None and feature_payload is not None
+            else None
+        )
+        expected_return_score = (
+            return_model.predict_proba(extract_features(feature_payload))
+            if return_model is not None and feature_payload is not None
+            else None
+        )
+        entry = evaluate_entry(
+            trade_eligible=risk.trade_eligible,
+            model_score=model_score,
+            creator_sold=trade_state.creator_sold,
+            top_holder_share=_f(trade_state.top_holder_share),
+            net_sol_flow=trade_state.net_sol_flow,
+            bonding_curve_progress=trade_state.latest_bonding_curve_progress,
+            expected_return_score=expected_return_score,
+            config=config,
+        )
+        if alpha.alert_eligible and entry.enter:
             session.add(
                 PaperTrade(
                     mint=token.mint,
@@ -137,7 +258,18 @@ async def open_due_paper_trades(
                     status="open",
                     fraction_sold=Decimal(0),
                     exits=[],
-                    reasons=alpha.reasons,
+                    reasons=alpha.reasons
+                    + [
+                        f"graduation model score {model_score:.2f}"
+                        if model_score is not None
+                        else "graduation model score unavailable"
+                    ]
+                    + [
+                        f"expected return score {expected_return_score:.2f}"
+                        if expected_return_score is not None
+                        else "expected return score unavailable"
+                    ]
+                    + entry.reasons,
                     updated_at=now,
                 )
             )

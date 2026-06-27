@@ -6,7 +6,9 @@ from pumpfun_intelligence.modeling import (
     extract_features,
     lift_by_bucket,
     roc_auc,
+    train_expected_return_model,
     train_and_evaluate_graduation_model,
+    train_graduation_model,
 )
 
 BASE = datetime(2026, 6, 20, tzinfo=timezone.utc)
@@ -106,6 +108,56 @@ def test_baseline_model_separates_and_lifts() -> None:
     assert report["test_auc"] is not None and report["test_auc"] >= 0.9
     assert report["top_bucket_lift_vs_base"] > 1
     assert report["top_features"]
+
+
+def test_train_graduation_model_scores_separable_rows() -> None:
+    rows = [_row(i, positive=(i % 4 == 0)) for i in range(240)]
+
+    model = train_graduation_model(rows)
+
+    assert model is not None
+    positive = extract_features(
+        {
+            "trade_count": 80,
+            "net_sol_flow": 20.0,
+            "estimated_holders": 60,
+            "data_completeness": 1.0,
+        }
+    )
+    negative = extract_features(
+        {
+            "trade_count": 2,
+            "net_sol_flow": -2.0,
+            "estimated_holders": 3,
+            "data_completeness": 0.3,
+        }
+    )
+    assert model.predict_proba(positive) > model.predict_proba(negative)
+
+
+def test_train_expected_return_model_scores_separable_rows() -> None:
+    rows = [_row(i, positive=(i % 4 == 0)) for i in range(240)]
+
+    model = train_expected_return_model(rows)
+
+    assert model is not None
+    positive = extract_features(
+        {
+            "trade_count": 80,
+            "net_sol_flow": 20.0,
+            "estimated_holders": 60,
+            "data_completeness": 1.0,
+        }
+    )
+    negative = extract_features(
+        {
+            "trade_count": 2,
+            "net_sol_flow": -2.0,
+            "estimated_holders": 3,
+            "data_completeness": 0.3,
+        }
+    )
+    assert model.predict_proba(positive) > model.predict_proba(negative)
 
 
 def test_no_positives_in_train_reports_insufficient_signal() -> None:

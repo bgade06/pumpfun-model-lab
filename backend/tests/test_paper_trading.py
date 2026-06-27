@@ -14,47 +14,140 @@ CONFIG = PaperTradingConfig()
 
 def test_entry_passes_when_all_filters_clear() -> None:
     decision = evaluate_entry(
-        trade_eligible=True, model_score=0.7, creator_sold=False, top_holder_share=0.1
+        trade_eligible=True,
+        model_score=0.7,
+        creator_sold=False,
+        top_holder_share=0.1,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=0.8,
     )
     assert decision.enter is True
 
 
 def test_entry_blocked_when_not_eligible() -> None:
-    assert evaluate_entry(trade_eligible=False, model_score=0.9).enter is False
+    assert evaluate_entry(
+        trade_eligible=False,
+        model_score=0.9,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=0.8,
+    ).enter is False
 
 
 def test_entry_blocked_on_dev_sell() -> None:
-    decision = evaluate_entry(trade_eligible=True, model_score=0.9, creator_sold=True)
+    decision = evaluate_entry(
+        trade_eligible=True,
+        model_score=0.9,
+        creator_sold=True,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=0.8,
+    )
     assert decision.enter is False
     assert "dev sold early" in decision.reasons
 
 
 def test_entry_blocked_on_low_model_score() -> None:
-    assert evaluate_entry(trade_eligible=True, model_score=0.3).enter is False
+    assert evaluate_entry(
+        trade_eligible=True,
+        model_score=0.3,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=0.8,
+    ).enter is False
 
 
 def test_entry_blocked_on_high_concentration() -> None:
-    assert evaluate_entry(trade_eligible=True, model_score=0.9, top_holder_share=0.5).enter is False
+    assert evaluate_entry(
+        trade_eligible=True,
+        model_score=0.9,
+        top_holder_share=0.5,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=0.8,
+    ).enter is False
 
 
 def test_entry_blocked_without_model_score() -> None:
-    assert evaluate_entry(trade_eligible=True, model_score=None).enter is False
+    assert evaluate_entry(
+        trade_eligible=True,
+        model_score=None,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=0.8,
+    ).enter is False
+
+
+def test_entry_can_allow_missing_model_score_for_heuristic_experiments() -> None:
+    config = PaperTradingConfig(
+        require_model_score=False, require_expected_return_score=False
+    )
+    assert evaluate_entry(
+        trade_eligible=True,
+        model_score=None,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        config=config,
+    ).enter is True
+
+
+def test_entry_blocked_by_weak_momentum() -> None:
+    decision = evaluate_entry(
+        trade_eligible=True,
+        model_score=0.9,
+        net_sol_flow=8,
+        bonding_curve_progress=0.45,
+        expected_return_score=0.8,
+    )
+    assert decision.enter is False
+    assert any("net SOL flow" in reason for reason in decision.reasons)
+    assert any("bonding curve progress" in reason for reason in decision.reasons)
+
+
+def test_entry_blocked_by_low_expected_return_score() -> None:
+    decision = evaluate_entry(
+        trade_eligible=True,
+        model_score=0.9,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=0.2,
+    )
+    assert decision.enter is False
+    assert any("expected return score" in reason for reason in decision.reasons)
+
+
+def test_entry_blocked_without_expected_return_score() -> None:
+    decision = evaluate_entry(
+        trade_eligible=True,
+        model_score=0.9,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=None,
+    )
+    assert decision.enter is False
+    assert "no expected return score available" in decision.reasons
 
 
 # --- position simulation ---
 
 
 def test_staged_exits_and_trailing_on_a_winner() -> None:
-    # Entry 100 (+3% slippage -> 103). Crosses 2x/3x/5x then trails off the peak.
-    trade = simulate_position(100.0, [210, 320, 520, 360], CONFIG)
+    # Entry 100 (+3% slippage -> 103). Crosses 1.25x/1.5x/2x then trails.
+    trade = simulate_position(100.0, [130, 160, 210, 145], CONFIG)
 
     assert trade.status == "trailing_exit"
     assert trade.fraction_sold == 1.0
     assert trade.realized_pnl_sol > 0
     assert trade.realized_multiple is not None and trade.realized_multiple > 1
-    assert trade.max_unrealized_multiple > 4
+    assert trade.max_unrealized_multiple > 2
     reasons = [e["reason"] for e in trade.exits]
-    assert reasons == ["take_profit_2x", "take_profit_3x", "take_profit_5x", "trailing_stop"]
+    assert reasons == [
+        "take_profit_1.25x",
+        "take_profit_1.5x",
+        "take_profit_2x",
+        "trailing_stop",
+    ]
 
 
 def test_stop_loss_caps_the_downside() -> None:
@@ -67,8 +160,8 @@ def test_stop_loss_caps_the_downside() -> None:
 
 
 def test_force_close_sells_remainder_at_last_price() -> None:
-    # No exit triggers (between stop and 2x); force_close exits at the last price.
-    series = [110, 130, 120]
+    # No exit triggers (between stop and 1.25x); force_close exits at the last price.
+    series = [110, 120, 115]
     still_open = simulate_position(100.0, series, CONFIG)
     assert still_open.status == "open"
     closed = simulate_position(100.0, series, CONFIG, force_close=True)
@@ -87,7 +180,7 @@ def test_flat_token_stays_open_with_no_realized_pnl() -> None:
 
 
 def test_partial_take_profit_leaves_position_open() -> None:
-    trade = simulate_position(100.0, [210, 150], CONFIG)
+    trade = simulate_position(100.0, [130, 120], CONFIG)
 
     assert trade.fraction_sold == 0.25
     assert trade.status == "open"
@@ -98,7 +191,7 @@ def test_partial_take_profit_leaves_position_open() -> None:
 
 
 def test_backtest_aggregates_closed_trades() -> None:
-    winner = simulate_position(100.0, [210, 320, 520, 360], CONFIG)
+    winner = simulate_position(100.0, [130, 160, 210, 145], CONFIG)
     loser = simulate_position(100.0, [45], CONFIG)
 
     report = backtest([winner, loser])
