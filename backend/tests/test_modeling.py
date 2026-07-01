@@ -6,8 +6,8 @@ from pumpfun_intelligence.modeling import (
     extract_features,
     lift_by_bucket,
     roc_auc,
-    train_expected_return_model,
     train_and_evaluate_graduation_model,
+    train_expected_return_model,
     train_graduation_model,
 )
 

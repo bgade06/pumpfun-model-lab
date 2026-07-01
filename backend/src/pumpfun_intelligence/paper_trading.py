@@ -20,21 +20,26 @@ from typing import Any, Optional
 @dataclass(frozen=True)
 class PaperTradingConfig:
     # Strategy identity for dashboards and future A/B paper experiments.
-    strategy_name: str = "selective_momentum_v1"
+    # v3 (2026-07-01): tight ladder from the realistic-cost exit sweep — the
+    # only config ~breakeven whole-sample and net-positive in the recent half
+    # (see vault 05_Trading_Logs/2026-07-01_Exit_Sweep.md).
+    strategy_name: str = "tight_scalp_v3"
     # Position sizing starts tiny per the vault's progression (paper first).
     max_position_sol: float = 0.05
-    slippage_bps: int = 300  # 3% assumed slippage on Pump.fun thin liquidity
+    # Per-side execution cost: 1% pump.fun fee + bonding-curve impact
+    # (~size/vSol, ≈0.1% at 0.05 SOL) + latency-drift allowance. The old flat
+    # 300 bps overstated measured costs ~3x at this position size.
+    slippage_bps: int = 150
     priority_fee_sol: float = 0.0001
-    stop_loss_drawdown: float = 0.5  # exit remainder if down 50% from entry
-    # (multiple, fraction_of_position) staged take-profits. The first rung is
-    # deliberately early: live data shows many candidates reach 1.25-1.5x and
-    # then fade before the old 2x first take-profit.
+    stop_loss_drawdown: float = 0.3  # exit remainder if down 30% from entry
+    # (multiple, fraction_of_position) staged take-profits. Rungs sit inside
+    # the observed ~1.3-1.4x average peak so winners actually get harvested.
     take_profit_ladder: tuple[tuple[float, float], ...] = (
-        (1.25, 0.25),
-        (1.5, 0.25),
-        (2.0, 0.25),
+        (1.15, 0.34),
+        (1.3, 0.33),
+        (1.5, 0.33),
     )
-    trailing_stop_drawdown: float = 0.3  # final tranche trails 30% off peak
+    trailing_stop_drawdown: float = 0.2  # final tranche trails 20% off peak
     min_alpha_score: int = 80
     min_net_sol_flow: float = 20.0
     min_bonding_curve_progress: float = 0.6

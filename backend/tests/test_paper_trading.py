@@ -133,20 +133,20 @@ def test_entry_blocked_without_expected_return_score() -> None:
 
 
 def test_staged_exits_and_trailing_on_a_winner() -> None:
-    # Entry 100 (+3% slippage -> 103). Crosses 1.25x/1.5x/2x then trails.
+    # Entry 100 (+1.5% slippage -> 101.5). Crosses 1.15x/1.3x/1.5x; the v3
+    # ladder sells the full position, so no trailing tranche remains.
     trade = simulate_position(100.0, [130, 160, 210, 145], CONFIG)
 
-    assert trade.status == "trailing_exit"
+    assert trade.status == "closed"
     assert trade.fraction_sold == 1.0
     assert trade.realized_pnl_sol > 0
     assert trade.realized_multiple is not None and trade.realized_multiple > 1
     assert trade.max_unrealized_multiple > 2
     reasons = [e["reason"] for e in trade.exits]
     assert reasons == [
-        "take_profit_1.25x",
+        "take_profit_1.15x",
+        "take_profit_1.3x",
         "take_profit_1.5x",
-        "take_profit_2x",
-        "trailing_stop",
     ]
 
 
@@ -182,7 +182,7 @@ def test_flat_token_stays_open_with_no_realized_pnl() -> None:
 def test_partial_take_profit_leaves_position_open() -> None:
     trade = simulate_position(100.0, [130, 120], CONFIG)
 
-    assert trade.fraction_sold == 0.25
+    assert trade.fraction_sold == 0.34
     assert trade.status == "open"
     assert trade.realized_pnl_sol > 0
 
