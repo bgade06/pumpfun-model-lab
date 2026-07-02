@@ -115,3 +115,24 @@ therefore biased AGAINST the strategy (winner upside censored at ~breakeven;
 on-curve dumps fully counted). **Next build item: post-graduation price
 ingestion (PumpSwap/Raydium pools) so the payoff we're predicting is actually
 measured.** Until then, treat forward results as a LOWER BOUND on edge.
+
+---
+
+# 2026-07-02 ~01:0xZ — post-graduation price feed LIVE
+
+`ingestion/graduated_prices.py`: every 30s, one batched GET to Jupiter's free
+price API (`lite-api.jup.ag/price/v3`, no key, zero cost) for open paper
+positions on migrated tokens → SOL market cap stored as `price_snapshot`
+TokenEvents (mc = usdPrice/SOL_usd × 1B supply). Paper monitor's series now
+includes snapshots, so graduated winners ride the staged exits instead of
+being censored at ~breakeven. Feature engine / token state / wallet scoring
+still filter `trade` only; retention pruning covers snapshots; outcome
+labeling gains the extra observations (by design). Gotcha: Cloudflare 403s
+Python-urllib's UA — send a curl UA. Verified end-to-end in the container
+(fetch → 288 SOL mc for a fresh migration). Config:
+`GRADUATED_PRICE_POLL_ENABLED` (default true) / `GRADUATED_PRICE_POLL_SECONDS`.
+
+The graduation blind spot is CLOSED for all positions opened from now on.
+Forward test remains judged from cutover 2026-07-01T23:42Z; winners that
+graduate are now measured, so results are no longer a lower bound after this
+point.
