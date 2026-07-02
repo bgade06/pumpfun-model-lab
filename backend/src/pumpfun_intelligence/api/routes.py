@@ -768,10 +768,20 @@ async def paper_trades(
 
 
 @router.get("/paper/expectancy")
-async def paper_expectancy(request: Request) -> dict[str, object]:
-    """Realized expectancy bucketed by entry alpha — does higher alpha actually pay?"""
+async def paper_expectancy(
+    request: Request, since: Optional[datetime] = None
+) -> dict[str, object]:
+    """Realized expectancy bucketed by entry alpha — does higher alpha actually pay?
+
+    ``since`` restricts to trades opened at/after that time, so a strategy
+    cutover (e.g. tight_scalp_v3 @ 2026-07-01T23:42Z) can be judged on
+    forward data only.
+    """
     async with request.app.state.database.sessions() as session:
-        rows = (await session.execute(select(PaperTrade))).scalars().all()
+        query = select(PaperTrade)
+        if since is not None:
+            query = query.where(PaperTrade.opened_at >= since)
+        rows = (await session.execute(query)).scalars().all()
     records = [
         {
             "status": t.status,

@@ -310,6 +310,8 @@ async def monitor_paper_positions(
 
     updated = 0
     just_closed: list[PaperTrade] = []
+    swept = 0
+    swept_pnl = 0.0
     for position in positions:
         if position.entry_market_cap_sol is None:
             continue
@@ -326,11 +328,25 @@ async def monitor_paper_positions(
             )
         ).all()
         series = [float(row[0]) for row in rows if row[0] is not None]
-        if not series:
-            continue
 
         max_hold = settings.paper_max_hold_seconds if settings else MAX_HOLD_SECONDS
         force = (now - position.opened_at).total_seconds() >= max_hold
+        is_swept = False
+        if not series:
+            if not force:
+                continue
+            # No observable post-entry prices: the token either died instantly
+            # or graduated off the bonding curve (our feed only sees the pump
+            # program). The curve AMM would still fill a sell near the entry
+            # price, so book a round-trip-cost close instead of holding the
+            # position open forever and never counting it.
+            series = [float(position.entry_market_cap_sol)]
+            position.reasons = (position.reasons or []) + [
+                "force-closed: no observable post-entry prices "
+                "(token died or graduated off-curve)"
+            ]
+            is_swept = True
+            swept += 1
         result = simulate_position(
             float(position.entry_market_cap_sol), series, config, force_close=force
         )
@@ -348,11 +364,21 @@ async def monitor_paper_positions(
         if result.status != "open":
             position.status = "stopped" if result.status == "stopped" else "closed"
             position.closed_at = now
-            just_closed.append(position)
+            if is_swept:
+                swept_pnl += float(result.realized_pnl_sol)
+            else:
+                just_closed.append(position)
         updated += 1
 
     if updated:
         await session.commit()
+    if settings is not None and swept:
+        await send_telegram(
+            settings,
+            f"🧹 swept {swept} stale paper position(s) with no observable "
+            f"post-entry prices (died or graduated off-curve); "
+            f"net {swept_pnl:+.4f} SOL",
+        )
     if settings is not None:
         for position in just_closed:
             token = await session.get(Token, position.mint)
