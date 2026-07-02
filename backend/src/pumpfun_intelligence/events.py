@@ -10,6 +10,9 @@ class EventType(str, Enum):
     NEW_TOKEN = "new_token"
     TRADE = "trade"
     MIGRATION = "migration"
+    # Synthetic post-graduation price point (Jupiter poll), not an on-chain
+    # trade: only the paper monitor's price series consumes these.
+    PRICE_SNAPSHOT = "price_snapshot"
     UNKNOWN = "unknown"
 
 

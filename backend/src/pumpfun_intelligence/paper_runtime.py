@@ -320,7 +320,11 @@ async def monitor_paper_positions(
                 select(TokenEvent.market_cap_sol)
                 .where(
                     TokenEvent.mint == position.mint,
-                    TokenEvent.event_type == EventType.TRADE.value,
+                    # price_snapshot rows keep graduated tokens observable
+                    # after they leave the bonding curve.
+                    TokenEvent.event_type.in_(
+                        (EventType.TRADE.value, EventType.PRICE_SNAPSHOT.value)
+                    ),
                     TokenEvent.market_cap_sol.is_not(None),
                     TokenEvent.event_timestamp >= position.opened_at,
                 )

@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     # Minimum alpha score to fire an alert / open a paper position. Lower it to
     # exercise the loop on current data; raise it for production selectivity.
     alpha_alert_min_score: int = Field(default=80, ge=0, le=100)
+    # Poll Jupiter's free price API for open paper positions on migrated
+    # tokens, so graduated winners keep an observable price series instead of
+    # being censored the moment they leave the bonding curve.
+    graduated_price_poll_enabled: bool = True
+    graduated_price_poll_seconds: float = Field(default=30, gt=0)
     # How long a paper position is held before force-closing at the last price.
     # pump.fun moves play out over hours; too short truncates winners mid-run.
     paper_max_hold_seconds: float = Field(default=21600, gt=0)  # 6 hours

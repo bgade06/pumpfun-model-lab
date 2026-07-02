@@ -8,6 +8,7 @@ from pumpfun_intelligence.api.routes import router
 from pumpfun_intelligence.config import get_settings
 from pumpfun_intelligence.db.session import Database
 from pumpfun_intelligence.feature_engine import generate_due_feature_rows, run_feature_scheduler
+from pumpfun_intelligence.ingestion.graduated_prices import run_graduated_price_scheduler
 from pumpfun_intelligence.ingestion.health import FeedHealth
 from pumpfun_intelligence.ingestion.pumpportal import PumpPortalIngestor
 from pumpfun_intelligence.ingestion.solana_rpc import SelectiveTradeIngestor
@@ -35,6 +36,7 @@ async def lifespan(app: FastAPI):
     app.state.model_eval_task = None
     app.state.paper_task = None
     app.state.maintenance_task = None
+    app.state.graduated_price_task = None
     app.state.rpc_ingestor = None
     app.state.rpc_ingestion_task = None
     app.state.rpc_feed_health = FeedHealth()
@@ -61,6 +63,11 @@ async def lifespan(app: FastAPI):
         run_maintenance_scheduler(database, settings.trade_event_retention_days),
         name="maintenance-scheduler",
     )
+    if settings.graduated_price_poll_enabled:
+        app.state.graduated_price_task = asyncio.create_task(
+            run_graduated_price_scheduler(database, settings),
+            name="graduated-price-scheduler",
+        )
     if settings.ingestion_enabled:
         ingestor = PumpPortalIngestor(settings, database, health)
         app.state.ingestor = ingestor
@@ -107,6 +114,10 @@ async def lifespan(app: FastAPI):
             app.state.maintenance_task.cancel()
             with suppress(asyncio.CancelledError):
                 await app.state.maintenance_task
+        if app.state.graduated_price_task:
+            app.state.graduated_price_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await app.state.graduated_price_task
         await database.close()
 
 

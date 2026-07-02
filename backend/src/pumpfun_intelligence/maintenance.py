@@ -31,7 +31,9 @@ async def prune_old_trade_events(
     cutoff = current_time - timedelta(days=retention_days)
     result = await session.execute(
         delete(TokenEvent).where(
-            TokenEvent.event_type == EventType.TRADE.value,
+            TokenEvent.event_type.in_(
+                (EventType.TRADE.value, EventType.PRICE_SNAPSHOT.value)
+            ),
             TokenEvent.received_at < cutoff,
         )
     )
