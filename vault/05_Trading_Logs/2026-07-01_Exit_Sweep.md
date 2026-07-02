@@ -75,3 +75,43 @@ plus chronological walk-forward halves.
 **Decision:** proceed to Day 3 — deploy `tight_ladder 1.15/1.3/1.5 (trail 20%,
 stop 30%)` or `scalp 1.2` exits + alpha-80 min entry to the live paper loop;
 validate on ~100+ fresh closed trades before any Phase 8 talk.
+
+---
+
+# DEPLOYED — strategy cutover
+
+**Cutover: 2026-07-01T23:42Z** (commit `7229776`, droplet backend rebuilt,
+health ok, RPC feed reconnected, strategy `tight_scalp_v3` confirmed via
+`/paper/strategy`): ladder 1.15/1.3/1.5 (0.34/0.33/0.33), stop 30%, trail 20%,
+slippage 150 bps/side (realistic: 1% fee + curve impact + latency allowance;
+old 300 bps overstated ~3x), alpha-80 entry gate unchanged.
+
+**Forward-validation protocol:** judge ONLY trades with `opened_at >= cutover`
+(the ~246 positions open at cutover get v3 exits applied retroactively to
+their price history — excluded from the test). Success bar: after ~100+ fresh
+closed trades, 80+ bucket avg PnL > 0 with win rate consistent with the
+backtest (~55-65%). If it holds → write Phase 8 go/no-go memo. If negative →
+the second-half edge was regime noise; stop and rethink entry signal.
+
+---
+
+# 2026-07-02 00:20Z — zombie-position bug found & fixed
+
+Telegram went quiet → investigation found 245/246 "open" positions could
+never close: tokens that die instantly or **graduate off the bonding curve**
+stop emitting pump-program trade events, so the monitor's empty-series check
+skipped them forever (oldest stuck since 06-22; 23 were graduated tokens —
+our predicted winners, unobservable after migration). Losses/outcomes were
+never booked → track record silently overstated.
+
+**Fix (deployed, verified 245→2 open):** past max hold with no observable
+prices → force-close at entry minus round-trip costs, reason-tagged, one
+Telegram summary instead of 245 pings. `/paper/expectancy?since=` added for
+clean post-cutover reads.
+
+**Structural finding for the roadmap:** entry requires bonding ≥60%, so real
+winners graduate minutes after entry and leave our feed. The forward test is
+therefore biased AGAINST the strategy (winner upside censored at ~breakeven;
+on-curve dumps fully counted). **Next build item: post-graduation price
+ingestion (PumpSwap/Raydium pools) so the payoff we're predicting is actually
+measured.** Until then, treat forward results as a LOWER BOUND on edge.
