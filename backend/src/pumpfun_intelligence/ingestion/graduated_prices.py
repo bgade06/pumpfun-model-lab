@@ -59,7 +59,12 @@ def parse_market_caps(
 
 
 def _fetch_json(url: str) -> dict[str, Any]:
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    # lite-api.jup.ag sits behind Cloudflare, which 403s the default
+    # Python-urllib user agent; a curl UA passes.
+    request = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": "curl/8.5.0"},
+    )
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.loads(response.read())
 
