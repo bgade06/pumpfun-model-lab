@@ -136,3 +136,29 @@ The graduation blind spot is CLOSED for all positions opened from now on.
 Forward test remains judged from cutover 2026-07-01T23:42Z; winners that
 graduate are now measured, so results are no longer a lower bound after this
 point.
+
+---
+
+# 2026-07-04 — forward test RESET after two systemic bugs found
+
+3-day check-in found only 4 post-cutover trades, all zombie-swept. Two causes:
+
+1. **Paper loop dead since 07-03T11:03Z**: `build_training_rows`' uncapped
+   `mint IN (...)` crossed asyncpg's 32767-bind-param limit at ~363k labeled
+   outcomes → every 20s cycle raised → no entries, no monitoring. Fixed:
+   positives capped 6000 / negatives 24000 (seeded), IN list chunked at 10k,
+   and entry/monitor halves now fail independently.
+2. **Held tokens were never price-watched (root cause of ALL zombies):**
+   `_recent_candidates` appended open positions at the TAIL of the subscribe
+   list; fresh launches saturate the 150 slots every reconcile, so held mints
+   never got subscriptions → zero post-entry prices → 245 pre-cutover zombies
+   + 4/4 forward sweeps. Fixed: held mints take slots first.
+
+Also added: per-cycle log of which entry filter blocks alpha-eligible
+candidates (first sample: net-flow/model-score/return-score all near-miss —
+gates stack tightly; tune with data, not vibes).
+
+**NEW FORWARD-TEST CUTOVER: 2026-07-04T22:45Z** (all prior forward data
+invalid — unobservable positions). Same success bar: ~100+ closed trades,
+80+ bucket net-positive. Judge via
+`/paper/expectancy?since=2026-07-04T22:45:00Z`.
