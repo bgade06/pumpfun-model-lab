@@ -8,6 +8,7 @@ and closes it out — building a track record so strategy expectancy can be judg
 
 import asyncio
 import logging
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -191,6 +192,7 @@ async def open_due_paper_trades(
             trades_by_mint.setdefault(trade.mint, []).append(trade)
 
     opened = 0
+    blocked_reasons: Counter[str] = Counter()
     for token in candidates:
         creator = creators.get(token.creator_wallet)
         trades = trades_by_mint.get(token.mint, [])
@@ -247,6 +249,8 @@ async def open_due_paper_trades(
             expected_return_score=expected_return_score,
             config=config,
         )
+        if alpha.alert_eligible and not entry.enter:
+            blocked_reasons.update(entry.reasons)
         if alpha.alert_eligible and entry.enter:
             session.add(
                 PaperTrade(
@@ -289,6 +293,13 @@ async def open_due_paper_trades(
 
     if opened:
         await session.commit()
+    if blocked_reasons:
+        # Which entry filter is doing the gating — the diagnostic for "why so
+        # few paper entries" without needing DB access.
+        logger.info(
+            "paper entries blocked (alpha-eligible candidates): %s",
+            blocked_reasons.most_common(3),
+        )
     if settings is not None:
         for text in alerts:
             await send_telegram(settings, text)
