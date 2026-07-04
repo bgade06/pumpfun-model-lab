@@ -412,8 +412,13 @@ class SelectiveTradeIngestor:
             )
             held = {mint for (mint,) in open_positions.all()}
         far = now + timedelta(days=1)
-        watched = {mint for mint, _ in candidates}
-        return candidates + [(mint, far) for mint in held if mint not in watched]
+        # Held positions FIRST: plan_subscriptions fills slots front-to-back,
+        # and fresh launches alone saturate the cap every cycle — appending
+        # holds at the tail meant they were never actually subscribed, so no
+        # post-entry prices were ever captured (the zombie-position epidemic).
+        return [(mint, far) for mint in held] + [
+            (mint, expiry) for mint, expiry in candidates if mint not in held
+        ]
 
     async def _subscribe(self, mint: str, expiry: datetime) -> None:
         request_id = self._next_id()
