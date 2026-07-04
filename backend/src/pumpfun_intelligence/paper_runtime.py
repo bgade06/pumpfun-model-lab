@@ -408,13 +408,21 @@ async def run_paper_trading_scheduler(
 ) -> None:
     config = config or DEFAULT_CONFIG
     while True:
+        # Entry and exit halves fail independently: a broken entry path (e.g.
+        # a model-training query error) must never stop open positions from
+        # being monitored and closed.
         try:
             async with database.sessions() as session:
                 await open_due_paper_trades(session, config, settings=settings)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("paper entry cycle failed")
+        try:
             async with database.sessions() as session:
                 await monitor_paper_positions(session, config, settings=settings)
         except asyncio.CancelledError:
             raise
         except Exception:
-            logger.exception("paper trading cycle failed")
+            logger.exception("paper monitor cycle failed")
         await asyncio.sleep(interval_seconds)

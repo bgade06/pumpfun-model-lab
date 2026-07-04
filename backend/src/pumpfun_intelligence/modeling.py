@@ -304,13 +304,20 @@ async def build_training_rows(
         return []
 
     # Decide which mints to train on BEFORE touching the (large) feature table:
-    # keep every positive, sample negatives. Pure-Python logistic, so a bounded,
-    # roughly balanced set keeps training fast and CPU-cheap on a small host.
+    # keep positives (sampled once abundant), sample negatives. Pure-Python
+    # logistic, so a bounded, roughly balanced set keeps training fast and
+    # CPU-cheap on a small host. Hard caps also keep the mint list far below
+    # asyncpg's 32767-parameter limit (an uncapped list crashed the paper loop
+    # at ~363k labels on 2026-07-03).
+    rng = random.Random(42)
     positive_mints = [m for m, grad in labels.items() if grad]
     negative_mints = [m for m, grad in labels.items() if not grad]
-    max_negatives = max(2000, len(positive_mints) * 8)
+    max_positives = 6000
+    if len(positive_mints) > max_positives:
+        positive_mints = rng.sample(positive_mints, max_positives)
+    max_negatives = max(2000, min(len(positive_mints) * 8, 24000))
     if len(negative_mints) > max_negatives:
-        negative_mints = random.Random(42).sample(negative_mints, max_negatives)
+        negative_mints = rng.sample(negative_mints, max_negatives)
     keep = set(positive_mints) | set(negative_mints)
     if not keep:
         return []
@@ -318,32 +325,39 @@ async def build_training_rows(
     # One row per kept mint — its widest PRE-graduation feature window — chosen in
     # SQL (DISTINCT ON) so we never load the whole feature table into the loop.
     # The leakage guard (computed_at < graduated_at) is pushed into the WHERE.
-    stmt = (
-        select(TokenFeature.mint, TokenFeature.features, TokenFeature.computed_at)
-        .join(Outcome, Outcome.mint == TokenFeature.mint)
-        .where(
-            TokenFeature.mint.in_(keep),
-            or_(
-                Outcome.graduated.is_(False),
-                Outcome.graduated_at.is_(None),
-                TokenFeature.computed_at < Outcome.graduated_at,
-            ),
+    # The mint list is chunked: asyncpg hard-fails past 32767 bind parameters.
+    keep_list = sorted(keep)
+    chunk_size = 10_000
+    rows: list[TrainingRow] = []
+    for start in range(0, len(keep_list), chunk_size):
+        stmt = (
+            select(TokenFeature.mint, TokenFeature.features, TokenFeature.computed_at)
+            .join(Outcome, Outcome.mint == TokenFeature.mint)
+            .where(
+                TokenFeature.mint.in_(keep_list[start : start + chunk_size]),
+                or_(
+                    Outcome.graduated.is_(False),
+                    Outcome.graduated_at.is_(None),
+                    TokenFeature.computed_at < Outcome.graduated_at,
+                ),
+            )
+            .order_by(TokenFeature.mint, TokenFeature.feature_window_seconds.desc())
+            .distinct(TokenFeature.mint)
         )
-        .order_by(TokenFeature.mint, TokenFeature.feature_window_seconds.desc())
-        .distinct(TokenFeature.mint)
-    )
-    if feature_window_seconds is not None:
-        stmt = stmt.where(TokenFeature.feature_window_seconds == feature_window_seconds)
-
-    return [
-        TrainingRow(
-            mint=mint,
-            features=extract_features(features),
-            label=1 if labels[mint] else 0,
-            computed_at=computed_at,
+        if feature_window_seconds is not None:
+            stmt = stmt.where(
+                TokenFeature.feature_window_seconds == feature_window_seconds
+            )
+        rows.extend(
+            TrainingRow(
+                mint=mint,
+                features=extract_features(features),
+                label=1 if labels[mint] else 0,
+                computed_at=computed_at,
+            )
+            for mint, features, computed_at in (await session.execute(stmt)).all()
         )
-        for mint, features, computed_at in (await session.execute(stmt)).all()
-    ]
+    return rows
 
 
 async def build_expected_return_rows(session: AsyncSession) -> list[TrainingRow]:
