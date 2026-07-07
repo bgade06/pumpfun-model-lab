@@ -23,7 +23,11 @@ class PaperTradingConfig:
     # v3 (2026-07-01): tight ladder from the realistic-cost exit sweep — the
     # only config ~breakeven whole-sample and net-positive in the recent half
     # (see vault 05_Trading_Logs/2026-07-01_Exit_Sweep.md).
-    strategy_name: str = "tight_scalp_v3"
+    # v3.1 (2026-07-07): entry-gate sweep over 12,383 tokens — alpha floor 75
+    # (same tokens entered EARLIER beat waiting for 80; buckets self-measure),
+    # return-score floor 0.45 (gate trained on zombie-era data, loosened not
+    # removed), net-flow/model gates confirmed and kept.
+    strategy_name: str = "tight_scalp_v3_1"
     # Position sizing starts tiny per the vault's progression (paper first).
     max_position_sol: float = 0.05
     # Per-side execution cost: 1% pump.fun fee + bonding-curve impact
@@ -40,12 +44,12 @@ class PaperTradingConfig:
         (1.5, 0.33),
     )
     trailing_stop_drawdown: float = 0.2  # final tranche trails 20% off peak
-    min_alpha_score: int = 80
+    min_alpha_score: int = 75
     min_net_sol_flow: float = 20.0
     min_bonding_curve_progress: float = 0.6
     min_model_score: float = 0.5  # graduation-probability entry threshold
     require_model_score: bool = True
-    min_expected_return_score: float = 0.55
+    min_expected_return_score: float = 0.45
     require_expected_return_score: bool = True
     max_top_holder_share: float = 0.35
 
