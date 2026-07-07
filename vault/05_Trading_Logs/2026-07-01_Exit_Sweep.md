@@ -162,3 +162,43 @@ gates stack tightly; tune with data, not vibes).
 invalid — unobservable positions). Same success bar: ~100+ closed trades,
 80+ bucket net-positive. Judge via
 `/paper/expectancy?since=2026-07-04T22:45:00Z`.
+
+---
+
+# 2026-07-07 — entry-gate sweep + tight_scalp_v3_1 deployed
+
+3-day clean forward read: 9 trades, 6W/3L, +0.046 SOL (+10%/trade), ZERO
+zombies/crashes — machinery fully sound, but ~3 entries/day = month to verdict.
+Blocked-log showed net-flow≥20 as top blocker + return-score gate smearing
+(model trained on zombie-era outcomes).
+
+**Entry-gate sweep** (`entry_sweep.py`, 12,383 near-graduation mints / 9 days,
+production scoring at 30s decision steps, tight_scalp_v3 exits, exact costs):
+
+| config | tr/day | win% | avg% |
+|---|---|---|---|
+| a80_f20_m50 | 23 | 48.8 | −2.61 |
+| a75_f20_m50 | 26 | 51.7 | **−0.63** |
+| a80_f20_m40 | 23 | 49.0 | −2.58 |
+| a80_f10_m50 | 64 | 50.0 | −3.15 |
+| a75_f10_m40 | 76 | 49.3 | −2.77 |
+| a85_f20_m50 | n=1 | — | — |
+
+**CENSORING CAVEAT: absolute PnL here is biased DOWN** — 42-44% of paths
+truncate at the old watcher bug's window, and censored trades were net
+POSITIVE at truncation (winners cut short, dumps fully observed). Only
+relative comparisons are valid; the clean live forward test is the only
+unbiased absolute number.
+
+**Findings:** (1) net-flow≥20 is real signal — halving it makes every trade
+~0.6% worse; KEEP. (2) model 0.5 vs 0.4 indistinguishable; KEEP 0.5.
+(3) alpha 75 > alpha 80 — same tokens entered EARLIER (score crosses 75
+before 80) outperform; waiting for 80 buys the top of the mini-run.
+(4) alpha 85 kills the funnel (1 trade/9d).
+
+**Deployed v3.1 (cutover 2026-07-07T~19:35Z):** min_alpha 75, return floor
+0.45 (loosened not removed — trained on dirty data but passed 9/9 profitable
+clean trades; recorded per-entry so its value is measurable post-hoc). All
+else unchanged. Master forward filter stays since=2026-07-04T22:45Z; the
+expectancy buckets now measure 75-79 vs 80-89 separately (self-testing).
+Expect ~12-20 entries/day → ~100-trade verdict in ~1 week.
