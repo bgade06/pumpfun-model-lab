@@ -261,7 +261,7 @@ async def main():
             decisions = 0
             next_decision = None
             running_bonding = 0.0
-            for idx, trade in enumerate(trades):
+            for _idx, trade in enumerate(trades):
                 if not pending or decisions >= MAX_DECISIONS:
                     break
                 if trade.bonding_curve_progress is not None:

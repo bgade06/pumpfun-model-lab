@@ -27,7 +27,12 @@ class PaperTradingConfig:
     # (same tokens entered EARLIER beat waiting for 80; buckets self-measure),
     # return-score floor 0.45 (gate trained on zombie-era data, loosened not
     # removed), net-flow/model gates confirmed and kept.
-    strategy_name: str = "tight_scalp_v3_1"
+    # v3.2 (2026-07-10): expected-return gate demoted to OBSERVATIONAL. It is
+    # self-referential (trains on our own closed trades), so a losing streak
+    # tightens it until the funnel chokes shut (14->4->1 entries/day), and its
+    # strict band underperformed its loose band live. Scores are still
+    # computed and recorded per entry for a post-hoc verdict at n>=100.
+    strategy_name: str = "tight_scalp_v3_2"
     # Position sizing starts tiny per the vault's progression (paper first).
     max_position_sol: float = 0.05
     # Per-side execution cost: 1% pump.fun fee + bonding-curve impact
@@ -49,8 +54,8 @@ class PaperTradingConfig:
     min_bonding_curve_progress: float = 0.6
     min_model_score: float = 0.5  # graduation-probability entry threshold
     require_model_score: bool = True
-    min_expected_return_score: float = 0.45
-    require_expected_return_score: bool = True
+    min_expected_return_score: float = 0.0  # observational only, see v3.2 note
+    require_expected_return_score: bool = False
     max_top_holder_share: float = 0.35
 
 

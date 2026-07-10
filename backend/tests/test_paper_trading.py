@@ -105,19 +105,9 @@ def test_entry_blocked_by_weak_momentum() -> None:
     assert any("bonding curve progress" in reason for reason in decision.reasons)
 
 
-def test_entry_blocked_by_low_expected_return_score() -> None:
-    decision = evaluate_entry(
-        trade_eligible=True,
-        model_score=0.9,
-        net_sol_flow=25,
-        bonding_curve_progress=0.7,
-        expected_return_score=0.2,
-    )
-    assert decision.enter is False
-    assert any("expected return score" in reason for reason in decision.reasons)
-
-
-def test_entry_blocked_without_expected_return_score() -> None:
+def test_return_gate_is_observational_by_default() -> None:
+    # v3.2: the self-referential return model records scores but does not
+    # gate entries (see PaperTradingConfig strategy notes).
     decision = evaluate_entry(
         trade_eligible=True,
         model_score=0.9,
@@ -125,8 +115,34 @@ def test_entry_blocked_without_expected_return_score() -> None:
         bonding_curve_progress=0.7,
         expected_return_score=None,
     )
-    assert decision.enter is False
-    assert "no expected return score available" in decision.reasons
+    assert decision.enter is True
+
+
+def test_return_gate_still_blocks_when_explicitly_configured() -> None:
+    strict = PaperTradingConfig(
+        min_expected_return_score=0.55, require_expected_return_score=True
+    )
+    low = evaluate_entry(
+        trade_eligible=True,
+        model_score=0.9,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=0.2,
+        config=strict,
+    )
+    assert low.enter is False
+    assert any("expected return score" in reason for reason in low.reasons)
+
+    missing = evaluate_entry(
+        trade_eligible=True,
+        model_score=0.9,
+        net_sol_flow=25,
+        bonding_curve_progress=0.7,
+        expected_return_score=None,
+        config=strict,
+    )
+    assert missing.enter is False
+    assert "no expected return score available" in missing.reasons
 
 
 # --- position simulation ---
