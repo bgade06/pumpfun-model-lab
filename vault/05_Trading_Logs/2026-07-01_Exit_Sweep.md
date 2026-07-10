@@ -202,3 +202,28 @@ clean trades; recorded per-entry so its value is measurable post-hoc). All
 else unchanged. Master forward filter stays since=2026-07-04T22:45Z; the
 expectancy buckets now measure 75-79 vs 80-89 separately (self-testing).
 Expect ~12-20 entries/day → ~100-trade verdict in ~1 week.
+
+---
+
+# 2026-07-10 — v3.2: return gate demoted to observational; regime read
+
+2-day v3.1 read: 19 closed, 26% win, −0.238 SOL; entries collapsed 14→4→1/day.
+Diagnosis in two cuts:
+
+1. **Band split acquitted the v3.1 loosening**: trades scoring ≥0.55 (would
+   have passed v3) went 1/8 wins −0.202; the newly admitted 0.45–0.55 band
+   went 4/11 −0.036. The strict band did WORSE → the return model is
+   anti-selective so far, and the losses were regime-wide (avg peak fell
+   1.47→1.24 — candidates stopped running for 2 days).
+2. **Doom-loop confirmed**: the return model trains on our own closed trades;
+   the cold streak dragged emitted scores to avg 0.31 (zero ≥0.45 in 6h),
+   choking the funnel shut. Self-referential gate + losing streak = frozen
+   test.
+
+**v3.2 (cutover 2026-07-10T~03:1xZ):** require_expected_return_score=False,
+min 0.0 — scores still computed + recorded per entry; verdict on the signal
+at n≥100 clean trades via reasons-based band split. Fixed policy now has no
+self-referential feedback. Alpha 75 floor kept (harmless; all entries land
+80+ anyway). Cumulative clean-era: 28 closed, −0.21 SOL — inside noise for
+n=28; the 100-trade bar stands. Watch: entry rate should recover to
+~15-25/day with the choke removed.
