@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     # Minimum alpha score to fire an alert / open a paper position. Lower it to
     # exercise the loop on current data; raise it for production selectivity.
     alpha_alert_min_score: int = Field(default=80, ge=0, le=100)
+    # Funding-lineage capture (Wallet_Graph_Plan Phase B): resolve who funded
+    # creator/early-buyer wallets via targeted RPC lookups. Budget-capped so
+    # the Helius free tier (or the public RPC) is never exhausted.
+    lineage_enabled: bool = True
+    lineage_daily_budget: int = Field(default=8000, ge=0)
+    lineage_interval_seconds: float = Field(default=60, gt=0)
+    solana_rpc_http_url: str = "https://api.mainnet-beta.solana.com"
     # Poll Jupiter's free price API for open paper positions on migrated
     # tokens, so graduated winners keep an observable price series instead of
     # being censored the moment they leave the bonding curve.
@@ -65,6 +72,11 @@ class Settings(BaseSettings):
         if self.helius_api_key:
             return f"wss://mainnet.helius-rpc.com/?api-key={self.helius_api_key}"
         return self.solana_rpc_ws_url
+
+    def solana_http_url(self) -> str:
+        if self.helius_api_key:
+            return f"https://mainnet.helius-rpc.com/?api-key={self.helius_api_key}"
+        return self.solana_rpc_http_url
 
     def pumpportal_feed_url(self) -> str:
         if not self.pumpportal_api_key:

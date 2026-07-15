@@ -131,3 +131,26 @@ class PaperTrade(Base):
     reasons: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     closed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+
+class WalletLineage(Base):
+    """Who funded a wallet — one resolved edge of the funding graph.
+
+    status: resolved (funded_by set) | cex (parent is a known exchange) |
+    deep (history too long to walk cheaply; infra/CEX-like) | unresolved
+    (no history found) | error. Terminal states are stored so a wallet is
+    never re-fetched.
+    """
+
+    __tablename__ = "wallet_lineage"
+
+    wallet: Mapped[str] = mapped_column(Text, primary_key=True)
+    funded_by: Mapped[Optional[str]] = mapped_column(Text, index=True)
+    funded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    tx_signature: Mapped[Optional[str]] = mapped_column(Text)
+    depth: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
