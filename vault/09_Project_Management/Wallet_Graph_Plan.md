@@ -90,3 +90,23 @@ paper test (~100 trades) → revisit the Phase 8 go/no-go with live numbers.
 - The edge may simply not clear costs even with operator visibility — this
   buys INFORMATION, not a guarantee. Expected total timeline to verdict:
   ~2.5–3 weeks. Cost: $0.
+
+---
+
+## Build log
+
+**2026-07-14 — Phases A + B DEPLOYED (same day as plan).**
+- Phase A live @ ~19:55Z: `token_events.slot` (migration 5c3e9a1b7f02)
+  captured from the existing websocket stream; `bundle_signature()` pure fn
+  + tests. Verified slots landing within the first minute. Zero API cost.
+- Phase B live @ ~20:17Z: `wallet_lineage` (migration 8d21c04e9ab3) +
+  `ingestion/lineage.py` scheduler. First cycle: 21 wallets → 11 resolved
+  funding parents, 1 CEX-funded, 9 deep/infra. Public RPC at 0.6s pacing,
+  8k-call/day budget (~4k wallets/day, cache-forever).
+- NOTE: droplet HELIUS_API_KEY stays COMMENTED — uncommenting would switch
+  the websocket firehose to Helius and burn the free tier in days
+  (solana_rpc_url() shares the key). If lineage pace needs a boost, add a
+  dedicated LINEAGE_HELIUS_API_KEY setting instead.
+- Next: Phase C (operator clustering — union-find over funding + same-slot
+  co-buy edges) once a few days of edges accumulate; then the Phase D study
+  against its pre-committed bar.
