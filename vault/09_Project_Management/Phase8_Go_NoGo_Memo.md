@@ -70,3 +70,28 @@ feature engine, labeling, models, simulation, alerts, dashboards) and a
 clean labeled dataset (~400k outcomes, ~5M trade events) on the droplet.
 Droplet costs ~$14/mo to keep alive; the code is preserved on GitHub
 regardless.
+
+---
+
+## Addendum 2026-07-14 — v5 buyer-composition study (final test, negative)
+
+The last untested information source in our data: WHO buys early
+(`v5_buyers.py`, strict temporal split — profiles from pre-07-09 events:
+89,414 wallets, 11,598 snipers, 12,105 smart-money; evaluated 997
+post-split early entries against finalized graduation labels).
+
+Pre-committed deploy rule (set before results): any n>=100 bucket with
+EV > +20%/trade under total-loss → deploy same day. RESULT: no bucket
+clears zero. Smart-money presence does not separate (2.7% vs 2.3% grad).
+Fresh-wallet share does not separate. **Sniper share separates INVERSELY:
+low-sniper "organic" tokens graduated 0/64; high-sniper 3.2%** — the bot
+networks are the informed players, and public trade flow only shows their
+footprints after the fact. We are structurally last in the information
+queue.
+
+**This dataset is now exhausted: flow, timing, creator history, and buyer
+identity have all been tested point-in-time and none clears costs. Any
+further analysis on this data would be p-hacking.** The no-go stands.
+Reopening requires acquiring information the bots act on (wallet-funding
+graphs, deployer clustering, mempool/bundle visibility) — a materially
+larger data-engineering effort with uncertain payoff.
