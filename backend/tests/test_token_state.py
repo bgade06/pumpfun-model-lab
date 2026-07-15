@@ -3,7 +3,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 from typing import Optional
 
-from pumpfun_intelligence.token_state import aggregate_trades
+from pumpfun_intelligence.token_state import aggregate_trades, bundle_signature
 
 BASE = datetime(2026, 6, 20, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -129,3 +129,37 @@ def test_as_of_excludes_later_events() -> None:
 
     assert state.trade_count == 1
     assert state.unique_wallets == 1
+
+
+# --- bundle signatures ---
+
+
+def _buy(slot, wallet):
+    return SimpleNamespace(side="buy", slot=slot, wallet=wallet)
+
+
+def test_bundle_signature_flags_same_slot_swarm() -> None:
+    events = [_buy(100, f"w{i}") for i in range(5)] + [_buy(101, "w9")]
+    sig = bundle_signature(events)
+    assert sig.first_slot_buyers == 5
+    assert sig.bundled is True
+
+
+def test_bundle_signature_organic_spread_not_bundled() -> None:
+    events = [_buy(100 + 3 * i, f"w{i}") for i in range(10)]
+    sig = bundle_signature(events)
+    assert sig.first_slot_buyers == 1
+    assert sig.early_two_slot_share < 0.6
+    assert sig.bundled is False
+
+
+def test_bundle_signature_handles_missing_slots() -> None:
+    events = [SimpleNamespace(side="buy", slot=None, wallet="a")]
+    sig = bundle_signature(events)
+    assert sig.observed == 0
+    assert sig.bundled is False
+
+
+def test_bundle_signature_ignores_sells() -> None:
+    events = [SimpleNamespace(side="sell", slot=100, wallet="a"), _buy(100, "b")]
+    assert bundle_signature(events).first_slot_buyers == 1

@@ -164,9 +164,13 @@ def plan_subscriptions(
 
 
 def trade_event_to_normalized(
-    event: dict[str, Any], signature: Optional[str], received_at: datetime
+    event: dict[str, Any],
+    signature: Optional[str],
+    received_at: datetime,
+    slot: Optional[int] = None,
 ) -> NormalizedEvent:
     return NormalizedEvent(
+        slot=slot,
         event_type=EventType.TRADE,
         source="solana_rpc",
         received_at=received_at,
@@ -262,18 +266,22 @@ class SolanaRpcTradeIngestor:
             self.health.events_rejected += 1
             return
 
-        value = message.get("params", {}).get("result", {}).get("value")
+        result = message.get("params", {}).get("result", {})
+        value = result.get("value") if isinstance(result, dict) else None
         if not isinstance(value, dict) or value.get("err") is not None:
             return
 
         signature = value.get("signature")
+        slot = (result.get("context") or {}).get("slot")
         events = parse_trade_events(value.get("logs", []))
         if not events:
             return
 
         received_at = datetime.now(timezone.utc)
         for event in events:
-            self._buffer.append(trade_event_to_normalized(event, signature, received_at))
+            self._buffer.append(
+                trade_event_to_normalized(event, signature, received_at, slot)
+            )
 
     async def _flush(self) -> None:
         if not self._buffer:
@@ -465,7 +473,8 @@ class SelectiveTradeIngestor:
             return
 
         if message.get("method") == "logsNotification":
-            value = message.get("params", {}).get("result", {}).get("value")
+            result = message.get("params", {}).get("result", {})
+            value = result.get("value") if isinstance(result, dict) else None
             if not isinstance(value, dict) or value.get("err") is not None:
                 return
             events = parse_trade_events(value.get("logs", []))
@@ -473,8 +482,11 @@ class SelectiveTradeIngestor:
                 return
             received_at = datetime.now(timezone.utc)
             signature = value.get("signature")
+            slot = (result.get("context") or {}).get("slot")
             for event in events:
-                self._buffer.append(trade_event_to_normalized(event, signature, received_at))
+                self._buffer.append(
+                    trade_event_to_normalized(event, signature, received_at, slot)
+                )
             return
 
         # Subscription acknowledgement: map the request to its subscription id.

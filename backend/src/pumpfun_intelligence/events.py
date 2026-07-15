@@ -41,6 +41,10 @@ class NormalizedEvent(BaseModel):
     market_cap_sol: Optional[Decimal] = None
     bonding_curve_progress: Optional[Decimal] = None
     tx_signature: Optional[str] = None
+    # Solana slot the trade landed in (from the RPC notification context).
+    # Same-slot multi-wallet buys are the bundle fingerprint (Wallet_Graph_Plan
+    # Phase A); None for sources that don't expose it.
+    slot: Optional[int] = None
     amm_pool: Optional[str] = None
     raw_payload: dict[str, Any] = Field(default_factory=dict)
 

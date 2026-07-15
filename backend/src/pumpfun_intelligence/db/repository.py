@@ -21,6 +21,7 @@ class EventRepository:
             market_cap_sol=event.market_cap_sol,
             bonding_curve_progress=event.bonding_curve_progress,
             tx_signature=event.tx_signature,
+            slot=event.slot,
             source=event.source,
             event_timestamp=event.chain_timestamp,
             received_at=event.received_at,

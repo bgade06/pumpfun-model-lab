@@ -249,3 +249,56 @@ async def compute_live_token_state(
         initial_market_cap_sol=token.initial_market_cap_sol,
         as_of=as_of,
     )
+
+
+# --- bundle signatures (Wallet_Graph_Plan Phase A) ---
+
+BUNDLE_EARLY_TRADES = 20  # window of first trades examined for coordination
+
+
+@dataclass(frozen=True)
+class BundleSignature:
+    """Same-slot coordination fingerprint from a token's earliest trades.
+
+    Professional operators land multi-wallet buys in the same (or adjacent)
+    slot via bundles; stragglers arrive spread across slots. ``None`` slots
+    (sources that don't expose them) are ignored; ``observed`` says how many
+    early trades actually carried a slot.
+    """
+
+    observed: int
+    first_slot_buyers: int          # distinct buyers in the very first slot
+    early_two_slot_share: float     # share of early buys within first 2 slots
+    distinct_early_slots: int
+    bundled: bool                   # >=3 buyers in first slot OR >=60% in 2 slots
+
+
+def bundle_signature(events: Iterable[Any]) -> BundleSignature:
+    early: list[tuple[int, Optional[str]]] = []
+    for event in events:
+        if _side(event) != "buy":
+            continue
+        slot = getattr(event, "slot", None)
+        if slot is None:
+            continue
+        early.append((int(slot), getattr(event, "wallet", None)))
+        if len(early) >= BUNDLE_EARLY_TRADES:
+            break
+
+    if not early:
+        return BundleSignature(0, 0, 0.0, 0, False)
+
+    first_slot = min(slot for slot, _ in early)
+    first_slot_buyers = len(
+        {wallet for slot, wallet in early if slot == first_slot and wallet}
+    )
+    within_two = sum(1 for slot, _ in early if slot <= first_slot + 1)
+    share = within_two / len(early)
+    distinct = len({slot for slot, _ in early})
+    return BundleSignature(
+        observed=len(early),
+        first_slot_buyers=first_slot_buyers,
+        early_two_slot_share=round(share, 4),
+        distinct_early_slots=distinct,
+        bundled=first_slot_buyers >= 3 or (len(early) >= 5 and share >= 0.6),
+    )

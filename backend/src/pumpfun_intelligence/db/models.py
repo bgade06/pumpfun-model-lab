@@ -44,6 +44,7 @@ class TokenEvent(Base):
     market_cap_sol: Mapped[Optional[Decimal]] = mapped_column(Numeric(38, 18))
     bonding_curve_progress: Mapped[Optional[Decimal]] = mapped_column(Numeric(9, 6))
     tx_signature: Mapped[Optional[str]] = mapped_column(Text, index=True)
+    slot: Mapped[Optional[int]] = mapped_column(BigInteger)
     source: Mapped[str] = mapped_column(String(32), nullable=False)
     event_timestamp: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
