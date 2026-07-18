@@ -110,3 +110,22 @@ paper test (~100 trades) → revisit the Phase 8 go/no-go with live numbers.
 - Next: Phase C (operator clustering — union-find over funding + same-slot
   co-buy edges) once a few days of edges accumulate; then the Phase D study
   against its pre-committed bar.
+
+**2026-07-18 — Phase C DEPLOYED; first graph report.**
+- 4 days of accumulation: 5,639 wallets resolved (2,301 funded-by edges,
+  244 CEX, 3,091 deep/infra); 77% slot coverage on ~92k trades/day (note:
+  market-wide volume has cooled from ~600k/day two weeks ago).
+- `operators.py` live: union-find over funding edges (CEX excluded, infra
+  hubs capped at 150 children) + repeated same-slot co-buy edges. 122 tests.
+- First clustering: 4,621 wallets → 1,684 operators; **131 operators own
+  ≥2 creator wallets** (rotation now visible); 889 creators attached.
+- Headline structure: one industrial cluster of 470 wallets / 119 creator
+  wallets / 11,647 launches at 1.1% graduation — a token-spam factory with
+  BELOW-base success (possible over-merge at that size; verify in D). All
+  top-by-volume operators are low-graduation spammers → operator identity
+  looks like a strong NEGATIVE filter at minimum.
+- KEY REALIZATION for Phase D: funding edges carry funded_at = the historic
+  funding-tx time, so the funding graph is POINT-IN-TIME VALID
+  RETROACTIVELY — the study can evaluate tokens before 07-14 using funding
+  edges (bundle/co-buy features remain post-07-14 only).
+- Phase D target: ~07-21/22 against the pre-committed bar.
