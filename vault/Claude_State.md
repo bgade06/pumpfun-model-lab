@@ -2,7 +2,8 @@
 
 > This note tracks what is built, what is in progress, and what comes next.
 > Update it whenever a phase completes or the plan changes.
-> Last updated: 2026-06-20
+> Last updated: 2026-07-18 — **authoritative current state lives in
+> [[09_Project_Management/Build_Status]]**; this table is the summary.
 
 ---
 
@@ -13,12 +14,12 @@
 | 0 — Setup | Repo, env, DB, Redis, logging | ✅ Complete |
 | 1 — Data capture | WebSocket ingestion, raw event DB | ✅ Complete |
 | 2 — Token state | Live token cache, trade aggregation | ✅ Complete |
-| 3 — Wallet intelligence | Creator scoring, cluster detection | 🔶 Partial |
+| 3 — Wallet intelligence | Creator/trader scoring + operator clustering | ✅ Complete (wallet-graph Phases A–C live 07-18) |
 | 4 — Feature engine | Time-windowed ML features | ✅ Complete |
 | 5 — Outcome labeling | Graduation / rug labels | ✅ Complete |
-| 6 — First model | Logistic baseline + evaluation | ✅ Complete |
-| 7 — Paper trading | Simulated entries/exits, daily PnL | ✅ Config built, live sim pending |
-| 8 — Limited live trading | Real execution with caps | ❌ Not started |
+| 6 — First model | Logistic baseline + evaluation | ✅ Complete (edge tracker live) |
+| 7 — Paper trading | Simulated entries/exits, expectancy | ✅ Complete — full loop live since 06-21; strategy `tight_scalp_v3_2` |
+| 8 — Limited live trading | Real execution with caps | ⛔ **NO-GO 2026-07-14** ([[09_Project_Management/Phase8_Go_NoGo_Memo]]) — reopens only if wallet-graph Phase D clears its pre-committed bar (~07-21/22) |
 | 9 — Productization | Paid dashboard, alert tiers | ❌ Not started |
 
 ---
