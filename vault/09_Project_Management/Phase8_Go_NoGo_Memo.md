@@ -95,3 +95,30 @@ further analysis on this data would be p-hacking.** The no-go stands.
 Reopening requires acquiring information the bots act on (wallet-funding
 graphs, deployer clustering, mempool/bundle visibility) — a materially
 larger data-engineering effort with uncertain payoff.
+
+---
+
+## Addendum 2026-07-21 — Wallet-graph Phase D (the reopening attempt): FAIL
+
+We DID pursue the reopening path. Built the funding-lineage graph + bundle
+signatures + operator clustering ([[Wallet_Graph_Plan]]), accumulated 7
+days of edges (3,800 funding edges, 131 multi-wallet operators
+reconstructed), and ran the point-in-time study (`scripts/phase_d.py`,
+5,585 candidates) against a bar pre-committed before results: n≥100 bucket,
+EV > +20%/trade under total-loss, chrono-stable.
+
+**No bucket cleared zero.** Operator reputation is flat/inverted across
+bands (op_none 4.8% vs op_high 4.2% graduation — knowing the operator's
+prior record gives no forward lift); bundled launches graduate 0%. The
+killing arithmetic: breakeven needs ~8.1% graduation at these entry caps;
+the best identifiable-in-advance bucket tops out at 4.8%, and the scalp
+exit (tested separately) also loses. Operator identity — the last piece of
+information we could extract from free data that the bots use — does not
+predict the next launch.
+
+**FINAL CONCLUSION: no edge is extractable from free/public data in this
+market at retail execution costs.** The no-go is permanent. Every
+identified path is now closed; continuing would be p-hacking or paying for
+data/infrastructure with no evidence the edge survives. The disciplined
+answer is to stop trading research on pump.fun. $0 real money lost across
+the entire program.

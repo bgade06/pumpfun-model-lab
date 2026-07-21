@@ -129,3 +129,42 @@ paper test (~100 trades) → revisit the Phase 8 go/no-go with live numbers.
   RETROACTIVELY — the study can evaluate tokens before 07-14 using funding
   edges (bundle/co-buy features remain post-07-14 only).
 - Phase D target: ~07-21/22 against the pre-committed bar.
+
+---
+
+## Phase D — VERDICT: FAIL (2026-07-21)
+
+Study `phase_d.py`: 165,596 clean-era candidates, 5,585 passed early-entry
+filters, evaluated point-in-time (funding graph rebuilt chronologically via
+`funded_at`; operator reputation counts only launches finalized before each
+decision; bundle from slot data). Pre-committed bar: n≥100 bucket, EV >
++20%/trade under total-loss, stable across the chrono split.
+
+**RESULT: no bucket clears zero, let alone +20%. Every bucket loses
+45–100%/trade under total-loss; best (`op_none`) = −0.462.**
+
+Two decisive findings:
+
+1. **Operator reputation does NOT separate graduation.** Grad rates by
+   operator band are essentially flat and mildly INVERTED:
+   op_none 4.77% · op_low 4.24% · op_high 4.20% · op_new 3.04%
+   (base 3.9%). Knowing "same operator graduated tokens before" gives no
+   forward lift. Rotation-reconstruction worked (131 multi-wallet operators
+   found) — but operator identity simply isn't predictive of the NEXT
+   launch graduating. They spray; hits are ~random.
+2. **Bundled launches graduate 0% (n=71).** Same direction as v5's
+   inverse-sniper finding; bundling marks extraction, not success.
+
+**The arithmetic that ends it:** at these entry caps (~29–47 SOL) you need
+~8.1% graduation to break even under total-loss. The single best
+identifiable-in-advance bucket tops out at 4.77%. The ceiling of what any
+feature we can compute produces is ~half the breakeven rate — and the scalp
+exit (separately tested, v4) also loses. No exit and no gate closes a 2×
+gap.
+
+**DECISION (per pre-committed protocol — no p-hacking):** Option 1 was the
+last identified path to new information. It is disproven. **The project's
+research conclusion is FINAL: there is no edge extractable from
+free/public data in this market at retail execution costs.** Phase E is not
+triggered. See [[Phase8_Go_NoGo_Memo]] — the no-go is now permanent, not
+provisional.
