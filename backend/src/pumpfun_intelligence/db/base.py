@@ -1,3 +1,5 @@
+"""Declarative ORM base with deterministic Alembic naming conventions."""
+
 from sqlalchemy import MetaData
 from sqlalchemy.orm import DeclarativeBase
 

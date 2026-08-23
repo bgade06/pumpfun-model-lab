@@ -32,7 +32,26 @@ def test_solana_rpc_url_defaults_to_public() -> None:
     assert settings.solana_rpc_url() == settings.solana_rpc_ws_url
 
 
+def test_raw_event_pruning_is_disabled() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.trade_event_retention_days == 0
+
+
+def test_raw_event_pruning_cannot_be_enabled_before_archive_exists() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, trade_event_retention_days=30)
+
+
 def test_helius_key_overrides_rpc_url() -> None:
     settings = Settings(helius_api_key="abc123", solana_rpc_ws_url="wss://example.com")
     url = settings.solana_rpc_url()
     assert url == "wss://mainnet.helius-rpc.com/?api-key=abc123"
+
+
+def test_training_heartbeat_must_fit_inside_lease() -> None:
+    with pytest.raises(ValidationError, match="heartbeat"):
+        Settings(
+            _env_file=None,
+            training_worker_heartbeat_seconds=30,
+            training_worker_lease_seconds=30,
+        )

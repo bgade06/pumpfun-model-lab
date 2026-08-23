@@ -1,23 +1,29 @@
+"""Stateless FastAPI composition root; jobs and ingestion run separately."""
+
 import asyncio
 from contextlib import asynccontextmanager, suppress
 
 import uvicorn
 from fastapi import FastAPI
 
-from pumpfun_intelligence.api.routes import router
+from pumpfun_intelligence.api.analytics_routes import router as analytics_router
+from pumpfun_intelligence.api.auth_routes import router as auth_router
+from pumpfun_intelligence.api.dataset_routes import router as dataset_router
+from pumpfun_intelligence.api.experiment_routes import router as experiment_router
+from pumpfun_intelligence.api.health_routes import router as health_router
+from pumpfun_intelligence.api.market_routes import router as market_router
+from pumpfun_intelligence.api.model_artifact_routes import router as model_artifact_router
+from pumpfun_intelligence.api.operations_routes import router as operations_router
+from pumpfun_intelligence.api.paper_run_routes import router as paper_run_router
+from pumpfun_intelligence.api.strategy_routes import router as strategy_router
+from pumpfun_intelligence.api.training_run_routes import router as training_run_router
 from pumpfun_intelligence.config import get_settings
 from pumpfun_intelligence.db.session import Database
-from pumpfun_intelligence.feature_engine import generate_due_feature_rows, run_feature_scheduler
-from pumpfun_intelligence.ingestion.graduated_prices import run_graduated_price_scheduler
-from pumpfun_intelligence.ingestion.health import FeedHealth
-from pumpfun_intelligence.ingestion.lineage import run_lineage_scheduler
-from pumpfun_intelligence.ingestion.pumpportal import PumpPortalIngestor
-from pumpfun_intelligence.ingestion.solana_rpc import SelectiveTradeIngestor
-from pumpfun_intelligence.labeling import finalize_due_outcomes, run_outcome_scheduler
 from pumpfun_intelligence.logging import configure_logging
-from pumpfun_intelligence.maintenance import run_maintenance_scheduler
-from pumpfun_intelligence.modeling import run_model_eval_scheduler
-from pumpfun_intelligence.paper_runtime import run_paper_trading_scheduler
+from pumpfun_intelligence.operations.heartbeat import run_heartbeat
+from pumpfun_intelligence.operations.identity import service_instance_id
+from pumpfun_intelligence.operations.metrics import HttpMetrics
+from pumpfun_intelligence.operations.middleware import RequestContextMiddleware
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -26,108 +32,23 @@ configure_logging(settings.log_level)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     database = Database(settings)
-    health = FeedHealth()
     app.state.settings = settings
     app.state.database = database
-    app.state.feed_health = health
-    app.state.ingestor = None
-    app.state.ingestion_task = None
-    app.state.feature_task = None
-    app.state.outcome_task = None
-    app.state.model_eval_task = None
-    app.state.paper_task = None
-    app.state.maintenance_task = None
-    app.state.graduated_price_task = None
-    app.state.lineage_task = None
-    app.state.rpc_ingestor = None
-    app.state.rpc_ingestion_task = None
-    app.state.rpc_feed_health = FeedHealth()
-
-    horizon = settings.graduation_label_horizon_seconds
-    # Schema is managed by Alembic; run `alembic upgrade head` before starting.
-    async with database.sessions() as session:
-        await finalize_due_outcomes(session, horizon_seconds=horizon)
-    async with database.sessions() as session:
-        await generate_due_feature_rows(session, generation_mode="historical_backfill")
-    app.state.feature_task = asyncio.create_task(
-        run_feature_scheduler(database), name="feature-scheduler"
+    heartbeat = asyncio.create_task(
+        run_heartbeat(
+            database,
+            role="api",
+            instance_id=service_instance_id("api"),
+            interval_seconds=min(settings.heartbeat_interval_seconds, 20),
+        ),
+        name="api-heartbeat",
     )
-    app.state.outcome_task = asyncio.create_task(
-        run_outcome_scheduler(database, horizon_seconds=horizon), name="outcome-scheduler"
-    )
-    app.state.model_eval_task = asyncio.create_task(
-        run_model_eval_scheduler(database), name="model-eval-scheduler"
-    )
-    app.state.paper_task = asyncio.create_task(
-        run_paper_trading_scheduler(database, settings=settings), name="paper-trading-scheduler"
-    )
-    app.state.maintenance_task = asyncio.create_task(
-        run_maintenance_scheduler(database, settings.trade_event_retention_days),
-        name="maintenance-scheduler",
-    )
-    if settings.graduated_price_poll_enabled:
-        app.state.graduated_price_task = asyncio.create_task(
-            run_graduated_price_scheduler(database, settings),
-            name="graduated-price-scheduler",
-        )
-    if settings.lineage_enabled:
-        app.state.lineage_task = asyncio.create_task(
-            run_lineage_scheduler(database, settings), name="lineage-scheduler"
-        )
-    if settings.ingestion_enabled:
-        ingestor = PumpPortalIngestor(settings, database, health)
-        app.state.ingestor = ingestor
-        app.state.ingestion_task = asyncio.create_task(ingestor.run(), name="pumpportal-ingestion")
-    if settings.rpc_trade_ingestion_enabled:
-        rpc_ingestor = SelectiveTradeIngestor(settings, database, app.state.rpc_feed_health)
-        app.state.rpc_ingestor = rpc_ingestor
-        app.state.rpc_ingestion_task = asyncio.create_task(
-            rpc_ingestor.run(), name="solana-rpc-trade-ingestion"
-        )
-
     try:
         yield
     finally:
-        if app.state.ingestor:
-            await app.state.ingestor.stop()
-        if app.state.ingestion_task:
-            app.state.ingestion_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await app.state.ingestion_task
-        if app.state.rpc_ingestor:
-            await app.state.rpc_ingestor.stop()
-        if app.state.rpc_ingestion_task:
-            app.state.rpc_ingestion_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await app.state.rpc_ingestion_task
-        if app.state.feature_task:
-            app.state.feature_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await app.state.feature_task
-        if app.state.outcome_task:
-            app.state.outcome_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await app.state.outcome_task
-        if app.state.model_eval_task:
-            app.state.model_eval_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await app.state.model_eval_task
-        if app.state.paper_task:
-            app.state.paper_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await app.state.paper_task
-        if app.state.maintenance_task:
-            app.state.maintenance_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await app.state.maintenance_task
-        if app.state.graduated_price_task:
-            app.state.graduated_price_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await app.state.graduated_price_task
-        if app.state.lineage_task:
-            app.state.lineage_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await app.state.lineage_task
+        heartbeat.cancel()
+        with suppress(asyncio.CancelledError):
+            await heartbeat
         await database.close()
 
 
@@ -137,8 +58,26 @@ app = FastAPI(
     description="Explainable, paper-trading-first Solana token intelligence.",
     lifespan=lifespan,
 )
-app.include_router(router)
+http_metrics = HttpMetrics()
+app.state.metrics = http_metrics
+app.add_middleware(RequestContextMiddleware, metrics=http_metrics)
+app.include_router(health_router)
+app.include_router(market_router)
+app.include_router(experiment_router)
+app.include_router(training_run_router)
+app.include_router(dataset_router)
+app.include_router(model_artifact_router)
+app.include_router(strategy_router)
+app.include_router(paper_run_router)
+app.include_router(analytics_router)
+app.include_router(auth_router)
+app.include_router(operations_router)
 
 
 def run() -> None:
-    uvicorn.run("pumpfun_intelligence.main:app", host="127.0.0.1", port=8000, reload=False)
+    uvicorn.run(
+        "pumpfun_intelligence.main:app",
+        host=settings.api_host,
+        port=settings.api_port,
+        reload=False,
+    )

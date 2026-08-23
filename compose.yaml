@@ -1,0 +1,114 @@
+# Independently scalable API, ingestion, worker, and presentation roles.
+x-app-hardening: &app-hardening
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: pumpfun
+      POSTGRES_USER: pumpfun
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pumpfun -d pumpfun"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    build: ./backend
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pumpfun:${POSTGRES_PASSWORD}@postgres:5432/pumpfun
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    <<: *app-hardening
+
+  backend:
+    build: ./backend
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pumpfun:${POSTGRES_PASSWORD}@postgres:5432/pumpfun
+      API_HOST: 0.0.0.0
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live')",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    <<: *app-hardening
+
+  worker:
+    build: ./backend
+    command: ["pumpfun-worker"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pumpfun:${POSTGRES_PASSWORD}@postgres:5432/pumpfun
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    <<: *app-hardening
+
+  ingestion:
+    build: ./backend
+    command: ["pumpfun-ingestion"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://pumpfun:${POSTGRES_PASSWORD}@postgres:5432/pumpfun
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    <<: *app-hardening
+
+  frontend:
+    build: ./frontend
+    environment:
+      PUMPFUN_API_URL: http://backend:8000
+      PUMPFUN_API_KEY: ${PUMPFUN_API_KEY:-}
+      PUMPFUN_WORKSPACE_ID: ${PUMPFUN_WORKSPACE_ID:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8501:8501"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/app/.streamlit
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  postgres_data:

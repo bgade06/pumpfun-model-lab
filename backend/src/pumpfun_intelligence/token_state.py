@@ -1,11 +1,4 @@
-"""Live token state derived from raw trade events.
-
-Milestone 1 stores every trade in ``token_events`` but never rolls them up. This
-module turns that raw stream into the windowed aggregates the feature engine and
-dashboard need: buy/sell flow, SOL volume, holder estimates, concentration, and
-creator-sell behaviour. The aggregation is a pure function so it can be unit
-tested without a database; thin DB helpers load events and call into it.
-"""
+"""Pure point-in-time aggregation of locally observed token trades."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -111,6 +104,7 @@ def aggregate_trades(
     creator_wallet: Optional[str] = None,
     initial_market_cap_sol: Optional[Decimal] = None,
     as_of: Optional[datetime] = None,
+    available_at: Optional[datetime] = None,
 ) -> TokenTradeState:
     """Roll up trade events into a :class:`TokenTradeState`.
 
@@ -135,6 +129,9 @@ def aggregate_trades(
     for event in events:
         timestamp = _event_time(event)
         if as_of is not None and timestamp is not None and timestamp > as_of:
+            continue
+        received_at = getattr(event, "received_at", None)
+        if available_at is not None and received_at is not None and received_at > available_at:
             continue
 
         side = _side(event)
@@ -248,57 +245,4 @@ async def compute_live_token_state(
         creator_wallet=token.creator_wallet,
         initial_market_cap_sol=token.initial_market_cap_sol,
         as_of=as_of,
-    )
-
-
-# --- bundle signatures (Wallet_Graph_Plan Phase A) ---
-
-BUNDLE_EARLY_TRADES = 20  # window of first trades examined for coordination
-
-
-@dataclass(frozen=True)
-class BundleSignature:
-    """Same-slot coordination fingerprint from a token's earliest trades.
-
-    Professional operators land multi-wallet buys in the same (or adjacent)
-    slot via bundles; stragglers arrive spread across slots. ``None`` slots
-    (sources that don't expose them) are ignored; ``observed`` says how many
-    early trades actually carried a slot.
-    """
-
-    observed: int
-    first_slot_buyers: int          # distinct buyers in the very first slot
-    early_two_slot_share: float     # share of early buys within first 2 slots
-    distinct_early_slots: int
-    bundled: bool                   # >=3 buyers in first slot OR >=60% in 2 slots
-
-
-def bundle_signature(events: Iterable[Any]) -> BundleSignature:
-    early: list[tuple[int, Optional[str]]] = []
-    for event in events:
-        if _side(event) != "buy":
-            continue
-        slot = getattr(event, "slot", None)
-        if slot is None:
-            continue
-        early.append((int(slot), getattr(event, "wallet", None)))
-        if len(early) >= BUNDLE_EARLY_TRADES:
-            break
-
-    if not early:
-        return BundleSignature(0, 0, 0.0, 0, False)
-
-    first_slot = min(slot for slot, _ in early)
-    first_slot_buyers = len(
-        {wallet for slot, wallet in early if slot == first_slot and wallet}
-    )
-    within_two = sum(1 for slot, _ in early if slot <= first_slot + 1)
-    share = within_two / len(early)
-    distinct = len({slot for slot, _ in early})
-    return BundleSignature(
-        observed=len(early),
-        first_slot_buyers=first_slot_buyers,
-        early_two_slot_share=round(share, 4),
-        distinct_early_slots=distinct,
-        bundled=first_slot_buyers >= 3 or (len(early) >= 5 and share >= 0.6),
     )

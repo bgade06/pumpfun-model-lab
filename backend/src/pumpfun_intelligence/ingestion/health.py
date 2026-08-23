@@ -1,3 +1,5 @@
+"""Provider health counters published through durable ingestion heartbeats."""
+
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Optional

@@ -1,9 +1,7 @@
-"""Free on-chain trade ingestion via a Solana RPC websocket.
+"""Solana RPC websocket adapter and Pump.fun trade-event decoder.
 
-PumpPortal meters its trade stream; the same data is available for free on-chain.
-We ``logsSubscribe`` to the pump.fun program and decode its Anchor ``TradeEvent``
-logs (emitted as ``Program data:`` base64) into the same normalized TRADE events
-the rest of the pipeline consumes. No API key, wallet, or provider fee.
+Provider limitation: public RPC endpoints are rate-limited and may omit history;
+health, reconnect, watermark, and rebuild policies are correctness requirements.
 """
 
 import asyncio
@@ -23,7 +21,7 @@ from sqlalchemy import select
 from websockets.asyncio.client import connect
 
 from pumpfun_intelligence.config import Settings
-from pumpfun_intelligence.db.models import PaperTrade, Token
+from pumpfun_intelligence.db.models import PaperPosition, Token
 from pumpfun_intelligence.db.repository import EventRepository
 from pumpfun_intelligence.db.session import Database
 from pumpfun_intelligence.events import EventType, NormalizedEvent, TradeSide
@@ -279,9 +277,7 @@ class SolanaRpcTradeIngestor:
 
         received_at = datetime.now(timezone.utc)
         for event in events:
-            self._buffer.append(
-                trade_event_to_normalized(event, signature, received_at, slot)
-            )
+            self._buffer.append(trade_event_to_normalized(event, signature, received_at, slot))
 
     async def _flush(self) -> None:
         if not self._buffer:
@@ -375,9 +371,7 @@ class SelectiveTradeIngestor:
     async def _reconcile_loop(self) -> None:
         while not self._stopping.is_set():
             with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(
-                    self._stopping.wait(), timeout=RECONCILE_INTERVAL_SECONDS
-                )
+                await asyncio.wait_for(self._stopping.wait(), timeout=RECONCILE_INTERVAL_SECONDS)
             if self._stopping.is_set():
                 break
             try:
@@ -416,7 +410,7 @@ class SelectiveTradeIngestor:
             # Keep open paper positions watched (far expiry) so we capture their
             # post-entry price path for exit monitoring.
             open_positions = await session.execute(
-                select(PaperTrade.mint).where(PaperTrade.status == "open")
+                select(PaperPosition.mint).where(PaperPosition.status == "open")
             )
             held = {mint for (mint,) in open_positions.all()}
         far = now + timedelta(days=1)
@@ -484,9 +478,7 @@ class SelectiveTradeIngestor:
             signature = value.get("signature")
             slot = (result.get("context") or {}).get("slot")
             for event in events:
-                self._buffer.append(
-                    trade_event_to_normalized(event, signature, received_at, slot)
-                )
+                self._buffer.append(trade_event_to_normalized(event, signature, received_at, slot))
             return
 
         # Subscription acknowledgement: map the request to its subscription id.

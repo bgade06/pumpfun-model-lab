@@ -2,9 +2,14 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
+import pytest
+
 from pumpfun_intelligence.feature_engine import (
+    FEATURE_MATERIALIZATION_BATCH_SIZE,
     FEATURE_WINDOWS,
+    MAX_FEATURE_MATERIALIZATION_BATCH_SIZE,
     build_feature_payload,
+    generate_due_feature_rows,
     structural_feature_payload,
 )
 from pumpfun_intelligence.token_state import aggregate_trades
@@ -18,12 +23,19 @@ def _token() -> SimpleNamespace:
         metadata_uri="ipfs://metadata",
         name="Token",
         symbol="TOK",
+        creator_wallet="creator",
         first_seen_at=BASE,
     )
 
 
-def test_feature_windows_match_vault_spec() -> None:
+def test_feature_windows_match_supported_contract() -> None:
     assert FEATURE_WINDOWS == (5, 15, 30, 60, 300)
+    assert FEATURE_MATERIALIZATION_BATCH_SIZE <= MAX_FEATURE_MATERIALIZATION_BATCH_SIZE < 32767
+
+
+async def test_feature_batch_rejects_asyncpg_argument_overflow() -> None:
+    with pytest.raises(ValueError, match="batch_size"):
+        await generate_due_feature_rows(None, batch_size=32767)  # type: ignore[arg-type]
 
 
 def test_structural_payload_is_explicitly_incomplete() -> None:
@@ -32,6 +44,7 @@ def test_structural_payload_is_explicitly_incomplete() -> None:
         metadata_uri="ipfs://metadata",
         name="Token",
         symbol="TOK",
+        creator_wallet="creator",
         first_seen_at=datetime(2026, 6, 20, tzinfo=timezone.utc),
     )
 
@@ -64,6 +77,24 @@ def test_payload_without_trades_matches_structural_baseline() -> None:
     assert payload["signals_present"] == ["creator_history"]
     assert "buy/sell flow" in payload["missing_signals"]
     assert payload["trade_count"] == 0
+
+
+def test_missing_creator_identity_is_null_and_reduces_completeness() -> None:
+    token = _token()
+    token.creator_wallet = None
+
+    payload = build_feature_payload(
+        token,
+        creator_prior_launches=0,
+        creator_prior_graduates=0,
+        generation_mode="live",
+        trade_state=aggregate_trades([]),
+    )
+
+    assert payload["creator_prior_launches"] is None
+    assert payload["creator_prior_graduates"] is None
+    assert payload["data_completeness"] == 0
+    assert "creator history" in payload["missing_signals"]
 
 
 def test_payload_with_trades_raises_completeness_and_shrinks_gaps() -> None:
@@ -108,8 +139,7 @@ def test_payload_with_trades_raises_completeness_and_shrinks_gaps() -> None:
         "bonding_curve",
     }
     assert "buy/sell flow" not in payload["missing_signals"]
-    # Phase 3 wallet-intelligence signals remain explicitly unavailable.
-    assert "smart wallet involvement" in payload["missing_signals"]
+    assert payload["missing_signals"] == []
     assert payload["trade_count"] == 2
     assert payload["net_sol_flow"] == 1.0
     assert payload["latest_bonding_curve_progress"] == 0.28

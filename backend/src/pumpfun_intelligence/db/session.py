@@ -1,3 +1,5 @@
+"""PostgreSQL engine and request/worker session factory."""
+
 from collections.abc import AsyncIterator
 
 from sqlalchemy.ext.asyncio import (

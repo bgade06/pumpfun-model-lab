@@ -1,17 +1,25 @@
-# Backend collector + API. Multi-arch base works on Oracle's free ARM VMs.
-FROM python:3.11-slim
+# Shared image for stateless API, ingestion, worker, and migration roles.
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
 
-# Install dependencies first for better layer caching.
-COPY pyproject.toml ./
+RUN addgroup --system app && adduser --system --ingroup app --home /home/app app
+
+COPY requirements.lock pyproject.toml ./
+RUN pip install --no-cache-dir --requirement requirements.lock
 COPY src ./src
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir --no-deps .
 
 COPY alembic ./alembic
 COPY alembic.ini ./
+RUN chown -R app:app /app /home/app
+
+USER app
 
 EXPOSE 8000
 
-# Apply migrations, then run the API + all ingestion/scheduler tasks.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn pumpfun_intelligence.main:app --host 0.0.0.0 --port 8000"]
+CMD ["pumpfun-api"]

@@ -1,0 +1,53 @@
+"""Versioned strategy contracts and run-scoped paper execution."""
+
+from pumpfun_intelligence.paper.contracts import (
+    PAPER_STRATEGY_SCHEMA_VERSION,
+    STRATEGY_FINGERPRINT_SCHEMA_VERSION,
+    UNCALIBRATED_SCORE_SEMANTICS,
+    BooleanFeaturePredicate,
+    EntryRules,
+    ExecutionRules,
+    ExitRules,
+    FixedNotionalSizing,
+    NumericFeaturePredicate,
+    PaperStrategyCapabilitiesResponse,
+    PaperStrategySpec,
+    PortfolioRiskRules,
+    PredictionRules,
+    StrategyArtifactContext,
+    StrategyValidationIssue,
+    StrategyValidationResponse,
+    TakeProfitLevel,
+)
+from pumpfun_intelligence.paper.strategy import (
+    PAPER_STRATEGY_CAPABILITIES,
+    normalized_strategy_spec,
+    strategy_spec_hash,
+    strategy_version_fingerprint,
+    validate_strategy_spec,
+)
+
+__all__ = [
+    "PAPER_STRATEGY_CAPABILITIES",
+    "PAPER_STRATEGY_SCHEMA_VERSION",
+    "STRATEGY_FINGERPRINT_SCHEMA_VERSION",
+    "UNCALIBRATED_SCORE_SEMANTICS",
+    "BooleanFeaturePredicate",
+    "EntryRules",
+    "ExecutionRules",
+    "ExitRules",
+    "FixedNotionalSizing",
+    "NumericFeaturePredicate",
+    "PaperStrategyCapabilitiesResponse",
+    "PaperStrategySpec",
+    "PortfolioRiskRules",
+    "PredictionRules",
+    "StrategyArtifactContext",
+    "StrategyValidationIssue",
+    "StrategyValidationResponse",
+    "TakeProfitLevel",
+    "normalized_strategy_spec",
+    "strategy_spec_hash",
+    "strategy_version_fingerprint",
+    "validate_strategy_spec",
+]

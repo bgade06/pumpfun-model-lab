@@ -1,7 +1,12 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from pumpfun_intelligence.ingestion.solana_rpc import trade_event_to_normalized
-from pumpfun_intelligence.maintenance import prune_old_trade_events
+from pumpfun_intelligence.maintenance import (
+    RawEventArchiveRequiredError,
+    prune_old_trade_events,
+)
 
 
 class _FakeResult:
@@ -30,12 +35,12 @@ async def test_prune_disabled_when_retention_zero() -> None:
     assert session.executed is False
 
 
-async def test_prune_deletes_and_commits() -> None:
+async def test_prune_rejects_destructive_retention_without_archive() -> None:
     session = _FakeSession(rowcount=42)
-    deleted = await prune_old_trade_events(session, retention_days=30)
-    assert deleted == 42
-    assert session.executed is True
-    assert session.committed is True
+    with pytest.raises(RawEventArchiveRequiredError, match="archive/restore"):
+        await prune_old_trade_events(session, retention_days=30)
+    assert session.executed is False
+    assert session.committed is False
 
 
 def test_rpc_trade_event_drops_raw_payload() -> None:

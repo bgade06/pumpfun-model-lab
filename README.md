@@ -1,40 +1,56 @@
-# Crypto Bot
+# Pump.fun Model Lab
 
-AI-assisted Pump.fun and Solana token intelligence system focused on explainable signals,
-risk controls, and paper trading before live execution.
-
-## Repository layout
+Paper-only platform for user-defined, fixed-horizon graduation experiments and forward paper
+strategies over live Pump.fun/Solana evidence. It provides reproducible research infrastructure;
+it does not provide a house trading model, execute real-money trades, or accept arbitrary code.
 
 ```text
-Crypto-Bot/
-├── vault/       Obsidian research, requirements, and planning
-├── backend/     FastAPI ingestion and data service
-├── frontend/    Dashboard (planned)
-├── ml/          Feature and modeling pipelines (planned)
-├── database/    Database assets and migrations (planned)
-├── docker/      Deployment assets (planned)
-├── scripts/     Operational scripts (planned)
-├── docs/        Project-level architecture and roadmap
-└── tests/       Cross-service tests (planned)
+providers -> ingestion -> PostgreSQL <- training + paper workers
+                              ^
+                    FastAPI v1 <- Streamlit
 ```
 
-Application code must stay outside `vault/`. The vault is the project command center and
-source of product requirements.
+The MVP supports the complete path from normalized provider events through causal datasets,
+asynchronous deterministic training, immutable artifacts and strategies, forward-only paper
+decisions, reconciled accounting, and outcome dashboards. PostgreSQL owns all durable state;
+Streamlit is an HTTP-only presentation layer.
 
-## Current milestone
+## Start here
 
-Milestone 1 lives in [`backend/`](backend/):
+- [Senior engineer onboarding](docs/onboarding.md)
+- [MVP roadmap and acceptance criteria](docs/MVP_Roadmap.md)
+- [Accepted architecture](docs/Target_Architecture.md)
+- [External provider APIs and limitations](docs/providers.md)
+- [Application API](docs/api.md)
+- [Operations and deployment](docs/operations.md)
+- [Contributing](CONTRIBUTING.md)
 
-- PumpPortal launch and migration ingestion
-- Optional mint-specific trade subscriptions over one WebSocket
-- Typed event normalization
-- PostgreSQL raw-event and token storage
-- Feed-health endpoints and reconnect handling
-- Paper-only mode enforcement
+## Repository
 
-See [`backend/README.md`](backend/README.md) for setup and verification commands.
+```text
+backend/       FastAPI, ingestion, datasets, training, paper ledger/workers, Alembic, tests
+frontend/      Streamlit pages, shared HTTP client, presentation components, tests
+docs/          current product, API, provider, architecture, and operations guidance
+ops/           PostgreSQL backup and restore-drill scripts
+vault/         historical planning source; not imported by the product runtime
+compose.yaml   hardened single-host process topology
+```
+
+## Quick start
+
+```bash
+cp .env.example .env
+cp backend/.env.example backend/.env
+# Set POSTGRES_PASSWORD in .env.
+docker compose up -d --build
+```
+
+Open <http://127.0.0.1:8501>. FastAPI documentation is at
+<http://127.0.0.1:8000/docs>. Ingestion is disabled by default; review
+[provider fees and limitations](docs/providers.md) before enabling it.
 
 ## Safety
 
-This project defaults to paper trading. Never commit wallet private keys, seed phrases, API
-keys, or `.env` files. Trade streaming may carry provider fees and is disabled by default.
+Execution is structurally paper-only: `TRADING_MODE` accepts only `paper`, and this repository has
+no transaction-signing or wallet-custody path. Never place a private key, seed phrase, provider key,
+or committed `.env` file in the repository.

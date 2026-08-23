@@ -1,8 +1,15 @@
+"""PumpPortal websocket adapter for launches and migrations.
+
+Provider limitation: the public feed can disconnect or duplicate events; repository
+idempotency and health reporting are required.
+"""
+
 import asyncio
 import json
 import logging
 import random
 from contextlib import suppress
+from datetime import datetime, timezone
 from typing import Any, Optional, Union
 
 from pydantic import ValidationError
@@ -16,6 +23,11 @@ from pumpfun_intelligence.events import (
     EventType,
     NormalizedEvent,
     normalize_pumpportal_event,
+)
+from pumpfun_intelligence.ingestion.coverage import (
+    PUMPPORTAL_LIFECYCLE_STREAM,
+    PUMPPORTAL_SOURCE,
+    CoverageRepository,
 )
 from pumpfun_intelligence.ingestion.health import FeedHealth
 
@@ -58,6 +70,8 @@ class PumpPortalIngestor:
         self._stopping.set()
 
     async def _consume(self) -> None:
+        coverage_id: int | None = None
+        heartbeat_task: asyncio.Task[None] | None = None
         async with connect(
             self.settings.pumpportal_feed_url(),
             ping_interval=self.settings.heartbeat_interval_seconds,
@@ -65,26 +79,60 @@ class PumpPortalIngestor:
             close_timeout=5,
             max_queue=4096,
         ) as websocket:
-            self.health.mark_connected()
-            logger.info("connected to PumpPortal feed")
             for subscription in SUBSCRIPTIONS:
                 await websocket.send(json.dumps(subscription))
+            connected_at = datetime.now(timezone.utc)
+            async with self.database.sessions() as session:
+                coverage_id = await CoverageRepository(session).start(
+                    source=PUMPPORTAL_SOURCE,
+                    stream=PUMPPORTAL_LIFECYCLE_STREAM,
+                    at=connected_at,
+                )
+            heartbeat_task = asyncio.create_task(
+                self._heartbeat_coverage(coverage_id),
+                name="pumpportal-coverage-heartbeat",
+            )
+            self.health.mark_connected()
+            logger.info("connected to PumpPortal feed")
 
-            async for raw_message in websocket:
-                if self._stopping.is_set():
-                    break
-                event = await self._handle(raw_message)
-                if (
-                    event
-                    and event.event_type is EventType.NEW_TOKEN
-                    and event.mint
-                    and self.settings.trade_ingestion_enabled
-                ):
-                    await websocket.send(
-                        json.dumps({"method": "subscribeTokenTrade", "keys": [event.mint]})
-                    )
+            try:
+                async for raw_message in websocket:
+                    if self._stopping.is_set():
+                        break
+                    event = await self._handle(raw_message)
+                    if (
+                        event
+                        and event.event_type is EventType.NEW_TOKEN
+                        and event.mint
+                        and self.settings.trade_ingestion_enabled
+                    ):
+                        await websocket.send(
+                            json.dumps({"method": "subscribeTokenTrade", "keys": [event.mint]})
+                        )
+            finally:
+                if heartbeat_task:
+                    heartbeat_task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await heartbeat_task
+                if coverage_id is not None:
+                    async with self.database.sessions() as session:
+                        await CoverageRepository(session).finish(
+                            coverage_id,
+                            at=datetime.now(timezone.utc),
+                            reason="stopped" if self._stopping.is_set() else "disconnected",
+                        )
 
         self.health.mark_disconnected()
+
+    async def _heartbeat_coverage(self, coverage_id: int) -> None:
+        interval = min(self.settings.heartbeat_interval_seconds, 10.0)
+        while True:
+            await asyncio.sleep(interval)
+            async with self.database.sessions() as session:
+                await CoverageRepository(session).heartbeat(
+                    coverage_id,
+                    at=datetime.now(timezone.utc),
+                )
 
     async def _handle(self, raw_message: Union[str, bytes]) -> Optional[NormalizedEvent]:
         self.health.record_received()

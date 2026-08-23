@@ -2,6 +2,7 @@ import json
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,6 +10,8 @@ from pumpfun_intelligence.events import (
     EventNormalizationError,
     EventType,
     TradeSide,
+    deduplicate_events,
+    event_fingerprint,
     normalize_pumpportal_event,
 )
 
@@ -76,3 +79,54 @@ def test_rejects_invalid_numeric_value() -> None:
         normalize_pumpportal_event(
             {"txType": "buy", "mint": "mint", "solAmount": "many"}, RECEIVED_AT
         )
+
+
+def test_transaction_identity_deduplicates_cross_source_replays() -> None:
+    pumpportal = SimpleNamespace(
+        id=1,
+        event_type="trade",
+        mint="mint",
+        side="buy",
+        tx_signature="signature",
+        wallet="wallet",
+        source="pumpportal",
+    )
+    rpc = SimpleNamespace(
+        id=2,
+        event_type="trade",
+        mint="mint",
+        side="buy",
+        tx_signature="signature",
+        wallet="wallet",
+        source="solana_rpc",
+    )
+
+    assert event_fingerprint(pumpportal) == event_fingerprint(rpc)
+    assert deduplicate_events([rpc, pumpportal]) == [pumpportal]
+
+
+def test_transaction_identity_preserves_distinct_events_in_one_signature() -> None:
+    first = SimpleNamespace(
+        id=1,
+        event_type="trade",
+        mint="mint",
+        side="buy",
+        tx_signature="signature",
+        wallet="wallet-a",
+    )
+    second = SimpleNamespace(
+        id=2,
+        event_type="trade",
+        mint="mint",
+        side="buy",
+        tx_signature="signature",
+        wallet="wallet-b",
+    )
+
+    assert event_fingerprint(first) != event_fingerprint(second)
+    assert deduplicate_events([first, second]) == [first, second]
+
+    second.wallet = first.wallet
+    first.token_amount = Decimal("1")
+    second.token_amount = Decimal("2.0")
+    assert event_fingerprint(first) != event_fingerprint(second)

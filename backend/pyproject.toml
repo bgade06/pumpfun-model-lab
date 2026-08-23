@@ -5,9 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pumpfun-intelligence"
 version = "0.1.0"
-description = "Paper-trading-first Pump.fun and Solana market intelligence service"
+description = "Configurable Pump.fun model lab with forward paper trading"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
   "alembic>=1.13,<2",
   "asyncpg>=0.29,<1",
@@ -29,6 +29,9 @@ dev = [
 
 [project.scripts]
 pumpfun-api = "pumpfun_intelligence.main:run"
+pumpfun-worker = "pumpfun_intelligence.workers.main:run"
+pumpfun-ingestion = "pumpfun_intelligence.ingestion.main:run"
+pumpfun-auth-bootstrap = "pumpfun_intelligence.auth.bootstrap:run"
 
 [tool.setuptools.packages.find]
 where = ["src"]

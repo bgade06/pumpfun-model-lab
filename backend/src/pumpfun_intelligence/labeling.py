@@ -1,11 +1,7 @@
-"""Outcome labeling for supervised training.
+"""Materialize mutable lifetime outcomes from observed token history.
 
-Turns observed token history into the labels in the ``outcomes`` table:
-graduation (the primary target), plus peak market cap, max drawdown, return
-multiples, rug, and early dev-sell. Graduation is finalizable for any token that
-either migrated or has been observed past a maturity horizon; the richer
-market-cap labels are only emitted once real trade activity has been seen, so we
-never fabricate a "0x / no drawdown" label for a token we simply lack data on.
+Run-specific fixed-horizon targets live in ``experiments.dataset``;
+``Outcome.graduated`` remains a mutable lifetime fact.
 """
 
 import asyncio
@@ -15,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -56,15 +52,17 @@ def compute_outcome_labels(
 ) -> Optional[OutcomeLabels]:
     """Compute labels for a token, or ``None`` if it is not yet finalizable.
 
-    A token is finalizable once it has migrated (graduated) or has been observed
-    for ``horizon_seconds`` without migrating (did not graduate).
+    Rich labels finalize only after the observation horizon. Migration ingestion
+    records graduation immediately, while this function waits so later price and
+    trade observations can contribute to drawdown and return labels.
     """
     migrated = bool(getattr(token, "migrated", False))
     age_seconds = (now - token.first_seen_at).total_seconds()
-    if not migrated and age_seconds < horizon_seconds:
+    if age_seconds < horizon_seconds:
         return None
 
     graduated_at = getattr(token, "migrated_at", None) if migrated else None
+    evidence_cutoff = token.first_seen_at + timedelta(seconds=horizon_seconds)
 
     # Market-cap series: the launch value plus any later observation that carries
     # a market cap. We need a post-launch point to say anything about movement.
@@ -78,8 +76,10 @@ def compute_outcome_labels(
     creator_wallet = getattr(token, "creator_wallet", None)
     for event in events:
         timestamp = _event_time(event)
+        if timestamp is None or timestamp > evidence_cutoff:
+            continue
         market_cap = getattr(event, "market_cap_sol", None)
-        if market_cap is not None and timestamp is not None:
+        if market_cap is not None:
             series.append((timestamp, _decimal(market_cap)))
 
         side = _side(event)
@@ -89,7 +89,6 @@ def compute_outcome_labels(
                 side == "sell"
                 and creator_wallet
                 and getattr(event, "wallet", None) == creator_wallet
-                and timestamp is not None
                 and (timestamp - token.first_seen_at).total_seconds()
                 <= DEV_SELL_EARLY_WINDOW_SECONDS
             ):
@@ -142,20 +141,36 @@ async def finalize_due_outcomes(
     now: Optional[datetime] = None,
     horizon_seconds: float = DEFAULT_GRADUATION_HORIZON_SECONDS,
 ) -> int:
-    """Label every finalizable token that does not yet have an outcome row."""
+    """Create or enrich every finalizable outcome.
+
+    Migration ingestion writes a provisional positive outcome immediately so
+    graduation-dependent consumers do not wait for the scheduler. Such rows
+    have ``label_finalized_at = NULL`` until this function derives their rich
+    labels from stored events. Mature negative rows are created and finalized
+    in this function and are not selected again.
+    """
     current_time = now or datetime.now(timezone.utc)
     cutoff = current_time - timedelta(seconds=horizon_seconds)
 
-    # Only fetch mature/migrated tokens that do NOT yet have an outcome. Excluding
-    # finalized tokens in SQL keeps this bounded as the tokens table grows (instead
-    # of loading every token older than the horizon every cycle).
+    # Fetch mature tokens without an outcome plus mature migrated tokens whose
+    # ingestion-created positive outcome is provisional. The maturity predicate
+    # prevents repeatedly revisiting a new migration before rich labels are due.
     candidate_result = await session.execute(
         select(Token)
         .outerjoin(Outcome, Outcome.mint == Token.mint)
         .where(
-            Outcome.mint.is_(None),
-            (Token.migrated.is_(True)) | (Token.first_seen_at <= cutoff),
+            or_(
+                Outcome.mint.is_(None),
+                and_(
+                    Token.migrated.is_(True),
+                    Outcome.label_finalized_at.is_(None),
+                ),
+            ),
+            Token.first_seen_at <= cutoff,
         )
+        # Migration upserts lock the same token row first. This prevents a stale
+        # negative finalization from overwriting a concurrently observed migration.
+        .with_for_update(of=Token)
     )
     candidates = list(candidate_result.scalars().all())
     if not candidates:
