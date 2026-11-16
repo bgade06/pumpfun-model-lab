@@ -141,3 +141,27 @@ def test_trade_event_to_normalized() -> None:
     assert event.side is TradeSide.BUY
     assert event.tx_signature == "sig123"
     assert event.bonding_curve_progress is not None
+
+
+def test_decoder_rejects_payloads_with_implausible_timestamps() -> None:
+    # A same-discriminator payload with another layout decodes to garbage in the
+    # timestamp slot. It used to raise OSError inside datetime.fromtimestamp and
+    # drop the whole subscription connection.
+    for timestamp in (2**62, -(2**62), 0, 4_102_444_801):
+        assert decode_trade_event(make_trade_payload(timestamp=timestamp)) is None
+
+
+def test_one_malformed_event_does_not_discard_valid_events_in_the_same_logs() -> None:
+    def line(payload: bytes) -> str:
+        return "Program data: " + base64.b64encode(payload).decode()
+
+    events = parse_trade_events(
+        [
+            line(make_trade_payload(timestamp=2**62)),
+            line(make_trade_payload(timestamp=1_781_000_000)),
+        ]
+    )
+
+    assert len(events) == 1
+    normalized = trade_event_to_normalized(events[0], "sig", datetime.now(timezone.utc))
+    assert normalized.chain_timestamp == datetime.fromtimestamp(1_781_000_000, tz=timezone.utc)

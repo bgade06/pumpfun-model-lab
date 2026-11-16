@@ -40,16 +40,19 @@ PostgreSQL, not a browser session or Python process, owns every durable fact and
 |---|---|---|
 | API | Python 3.12, FastAPI, Pydantic v2 | Strict versioned contracts, OpenAPI, async HTTP boundary |
 | Persistence | PostgreSQL 16, SQLAlchemy 2 async, asyncpg, Alembic | Transactions, JSONB evidence, constraints, row locks, migrations |
-| Workers | asyncio processes backed by PostgreSQL leases | Durable MVP queue without Redis or another control plane |
+| Workers | asyncio processes backed by PostgreSQL leases | Durable MVP queue without a broker or another control plane |
+| Live stream | Redis pub/sub, FastAPI WebSocket | Ephemeral fan-out of committed events to connected clients |
 | Ingestion | `websockets`, Solana JSON-RPC, `urllib` for bounded HTTP polls | Small dependency surface and explicit provider adapters |
 | Model | deterministic pure-Python logistic regression | Auditable, portable baseline rather than a claimed trading edge |
 | UI | Streamlit | Fast MVP workflow UI; HTTP-only and replaceable later |
 | Packaging | Docker Compose, locked requirements, non-root images | Repeatable local/single-host deployment |
 | Quality | pytest, pytest-asyncio, Ruff, GitHub Actions | Unit, contract, PostgreSQL integration, migration, and E2E checks |
 
-Redis, Celery, Kafka, Kubernetes, a JavaScript frontend, and an ORM service framework are
-deliberately absent. PostgreSQL already supplies the durability, locking, and scale needed for the
-MVP. Add infrastructure only after a measured bottleneck and an architecture decision record.
+Celery, Kafka, Kubernetes, a JavaScript frontend, and an ORM service framework are deliberately
+absent. PostgreSQL already supplies the durability, locking, and scale needed for the MVP. Redis is
+used for exactly one thing: pub/sub fan-out of the live event stream. It holds no durable state,
+runs without persistence, and every other feature works when it is down or unconfigured. Add
+infrastructure only after a measured bottleneck and an architecture decision record.
 
 ## Runtime processes
 
@@ -62,7 +65,32 @@ One backend image runs four independent roles:
    replicas to claim work with `FOR UPDATE SKIP LOCKED`.
 4. `alembic upgrade head` is a one-shot deployment role. The API never mutates schema at startup.
 
-Streamlit is a fifth container and talks only to FastAPI. PostgreSQL is the sixth service.
+Streamlit is a fifth container and talks only to FastAPI. PostgreSQL is the sixth service and
+Redis, the optional live-stream broker, is the seventh.
+
+## Live event stream
+
+`WS /api/v1/stream/events` pushes normalized events to clients as they are stored:
+
+```text
+ingestor -> PostgreSQL commit -> bounded buffer -> Redis PUBLISH
+                                                      |
+                                API process: one SUBSCRIBE -> per-client bounded queue -> WebSocket
+```
+
+- Ingestors call the synchronous `LiveEventPublisher.offer` only after the PostgreSQL commit, so
+  the stream never shows an event the durable log does not have.
+- Publication is decoupled by a bounded in-memory buffer drained by a background task. If Redis is
+  slow or down, the oldest pending messages are dropped and counted; ingestion is never blocked.
+- Each API replica holds one Redis subscription and fans out to per-client bounded queues. A slow
+  client loses only its own oldest messages.
+- Delivery is best effort with no replay. Messages carry the event fingerprint so a client can
+  deduplicate, and anything needing completeness reads the PostgreSQL-backed HTTP API.
+- `event_type` (repeatable) and `mint` query parameters filter server-side. Authentication uses
+  the same API key as HTTP, sent as `X-API-Key` or the `api_key` query parameter.
+
+Code: `streaming/` and `api/stream_routes.py`. Publisher and hub counters are included in the
+`ingestion` and `api` heartbeats and in `GET /api/v1/stream/status`.
 
 Each long-running backend role writes a durable heartbeat. The API also emits bounded Prometheus
 metrics and JSON logs with request IDs. See [operations.md](operations.md).

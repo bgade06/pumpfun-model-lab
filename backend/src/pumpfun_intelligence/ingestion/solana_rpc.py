@@ -26,6 +26,7 @@ from pumpfun_intelligence.db.repository import EventRepository
 from pumpfun_intelligence.db.session import Database
 from pumpfun_intelligence.events import EventType, NormalizedEvent, TradeSide
 from pumpfun_intelligence.ingestion.health import FeedHealth
+from pumpfun_intelligence.streaming.publisher import LiveEventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,11 @@ MAX_SUBSCRIBES_PER_CYCLE = 6
 # Newer pump.fun TradeEvents append fee/creator fields; we decode only the stable
 # leading fields and ignore the rest.
 _MIN_TRADE_EVENT_LEN = 129
+# Plausible unix-second bounds (2020-01-01 to 2100-01-01). A payload that shares the
+# discriminator but not this layout decodes to garbage here; it must be rejected,
+# not allowed to raise and tear down the whole subscription connection.
+_MIN_EVENT_TIMESTAMP = 1_577_836_800
+_MAX_EVENT_TIMESTAMP = 4_102_444_800
 
 
 def b58encode(raw: bytes) -> str:
@@ -75,7 +81,8 @@ def b58encode(raw: bytes) -> str:
 def decode_trade_event(data: bytes) -> Optional[dict[str, Any]]:
     """Decode a pump.fun TradeEvent payload (discriminator + borsh) into fields.
 
-    Returns ``None`` if the payload is not a TradeEvent or is too short.
+    Returns ``None`` if the payload is not a TradeEvent, is too short, or carries
+    a timestamp outside the plausible range (an unsupported layout variant).
     """
     if len(data) < _MIN_TRADE_EVENT_LEN or data[:8] != TRADE_EVENT_DISCRIMINATOR:
         return None
@@ -85,6 +92,8 @@ def decode_trade_event(data: bytes) -> Optional[dict[str, Any]]:
     is_buy = data[56] != 0
     user = b58encode(data[57:89])
     (timestamp,) = struct.unpack_from("<q", data, 89)
+    if not _MIN_EVENT_TIMESTAMP <= timestamp <= _MAX_EVENT_TIMESTAMP:
+        return None
     virtual_sol, virtual_token, _real_sol, real_token = struct.unpack_from("<QQQQ", data, 97)
 
     market_cap_sol = (
@@ -188,10 +197,17 @@ def trade_event_to_normalized(
 
 
 class SolanaRpcTradeIngestor:
-    def __init__(self, settings: Settings, database: Database, health: FeedHealth) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        database: Database,
+        health: FeedHealth,
+        publisher: Optional[LiveEventPublisher] = None,
+    ) -> None:
         self.settings = settings
         self.database = database
         self.health = health
+        self.publisher = publisher
         self._stopping = asyncio.Event()
         self._buffer: list[NormalizedEvent] = []
         self._last_flush = time.monotonic()
@@ -288,6 +304,9 @@ class SolanaRpcTradeIngestor:
         async with self.database.sessions() as session:
             stored = await EventRepository(session).add_trade_events(batch)
         self.health.events_stored += stored
+        if self.publisher is not None:
+            # Published after the commit; replays are deduplicated by fingerprint.
+            self.publisher.offer(batch)
 
 
 class SelectiveTradeIngestor:
@@ -299,10 +318,17 @@ class SelectiveTradeIngestor:
     small fraction of the whole-program firehose so a free Helius tier lasts.
     """
 
-    def __init__(self, settings: Settings, database: Database, health: FeedHealth) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        database: Database,
+        health: FeedHealth,
+        publisher: Optional[LiveEventPublisher] = None,
+    ) -> None:
         self.settings = settings
         self.database = database
         self.health = health
+        self.publisher = publisher
         self._stopping = asyncio.Event()
         self._buffer: list[NormalizedEvent] = []
         self._last_flush = time.monotonic()
@@ -501,3 +527,6 @@ class SelectiveTradeIngestor:
         async with self.database.sessions() as session:
             stored = await EventRepository(session).add_trade_events(batch)
         self.health.events_stored += stored
+        if self.publisher is not None:
+            # Published after the commit; replays are deduplicated by fingerprint.
+            self.publisher.offer(batch)

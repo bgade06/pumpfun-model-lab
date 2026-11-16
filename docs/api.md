@@ -38,6 +38,7 @@ workspace and is rejected when `APP_ENV=production`.
 | Strategies | `/api/v1/strategy-capabilities`, validation, strategies, immutable versions |
 | Paper runs | `/api/v1/paper-runs`, lifecycle commands, candidates, decisions, outcomes |
 | Comparisons | `/api/v1/paper-run-comparisons` |
+| Live stream | `WS /api/v1/stream/events`, `/api/v1/stream/status` |
 | Operations | `/api/v1/operations/status` |
 
 ## Contract rules

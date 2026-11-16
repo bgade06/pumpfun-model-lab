@@ -78,6 +78,7 @@ lock file and run `streamlit run app.py`.
 | `GET /metrics` | bounded Prometheus-format HTTP counters and durations |
 | `GET /api/v1/operations/status` | authenticated role heartbeats and idempotency anomalies |
 | `GET /api/v1/market/summary` | durable ingestion/provider heartbeat plus market counts |
+| `GET /api/v1/stream/status` | live-stream hub connection, client count, and drop counters |
 
 Application logs are one-line JSON with timestamp, severity, logger, message, request ID, and any
 bounded contextual fields. Send stdout/stderr to the deployment's log collector. Alert on:

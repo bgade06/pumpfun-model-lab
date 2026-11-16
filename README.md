@@ -6,14 +6,18 @@ it does not provide a house trading model, execute real-money trades, or accept 
 
 ```text
 providers -> ingestion -> PostgreSQL <- training + paper workers
-                              ^
-                    FastAPI v1 <- Streamlit
+                 |            ^
+                 v            |
+        Redis pub/sub -> FastAPI v1 <- Streamlit
+                              |
+                    WebSocket live stream
 ```
 
 The MVP supports the complete path from normalized provider events through causal datasets,
 asynchronous deterministic training, immutable artifacts and strategies, forward-only paper
 decisions, reconciled accounting, and outcome dashboards. PostgreSQL owns all durable state;
-Streamlit is an HTTP-only presentation layer.
+Redis only fans out the best-effort live event stream, and Streamlit is an HTTP-only presentation
+layer.
 
 ## Start here
 

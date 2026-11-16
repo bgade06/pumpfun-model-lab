@@ -24,6 +24,20 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Ephemeral pub/sub only: no persistence, so losing it loses no evidence.
+  redis:
+    image: redis:7-alpine
+    # Start as the unprivileged user; the entrypoint cannot drop root with no capabilities.
+    user: redis
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    <<: *app-hardening
+
   migrate:
     build: ./backend
     command: ["alembic", "upgrade", "head"]
@@ -43,10 +57,13 @@ services:
       - ./backend/.env
     environment:
       DATABASE_URL: postgresql+asyncpg://pumpfun:${POSTGRES_PASSWORD}@postgres:5432/pumpfun
+      REDIS_URL: redis://redis:6379/0
       API_HOST: 0.0.0.0
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_started
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -83,9 +100,12 @@ services:
       - ./backend/.env
     environment:
       DATABASE_URL: postgresql+asyncpg://pumpfun:${POSTGRES_PASSWORD}@postgres:5432/pumpfun
+      REDIS_URL: redis://redis:6379/0
     depends_on:
       migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_started
     restart: unless-stopped
     <<: *app-hardening
 

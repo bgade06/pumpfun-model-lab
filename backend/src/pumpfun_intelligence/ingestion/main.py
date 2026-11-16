@@ -19,6 +19,7 @@ from pumpfun_intelligence.logging import configure_logging
 from pumpfun_intelligence.operations.heartbeat import run_heartbeat
 from pumpfun_intelligence.operations.identity import service_instance_id
 from pumpfun_intelligence.operations.leadership import singleton_role
+from pumpfun_intelligence.streaming.publisher import create_publisher
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +45,9 @@ async def run_ingestion() -> None:
 async def _run_leader(database, settings, instance_id, leadership) -> None:
     pump_health = FeedHealth()
     rpc_health = FeedHealth()
-    ingestor = PumpPortalIngestor(settings, database, pump_health)
-    rpc_ingestor = SelectiveTradeIngestor(settings, database, rpc_health)
+    publisher = create_publisher(settings)
+    ingestor = PumpPortalIngestor(settings, database, pump_health, publisher=publisher)
+    rpc_ingestor = SelectiveTradeIngestor(settings, database, rpc_health, publisher=publisher)
     horizon = settings.graduation_label_horizon_seconds
     async with database.sessions() as session:
         await finalize_due_outcomes(session, horizon_seconds=horizon)
@@ -68,11 +70,14 @@ async def _run_leader(database, settings, instance_id, leadership) -> None:
                     "leader": True,
                     "pumpportal": pump_health.snapshot(),
                     "solana_rpc": rpc_health.snapshot(),
+                    "live_stream": publisher.snapshot() if publisher else {"enabled": False},
                 },
             ),
             name="ingestion-heartbeat",
         ),
     ]
+    if publisher is not None:
+        tasks.append(asyncio.create_task(publisher.run(), name="live-event-publisher"))
     if settings.graduated_price_poll_enabled:
         tasks.append(
             asyncio.create_task(
@@ -99,6 +104,9 @@ async def _run_leader(database, settings, instance_id, leadership) -> None:
         for task in tasks:
             with suppress(asyncio.CancelledError):
                 await task
+        if publisher is not None:
+            with suppress(Exception):
+                await publisher.close()
 
 
 def run() -> None:

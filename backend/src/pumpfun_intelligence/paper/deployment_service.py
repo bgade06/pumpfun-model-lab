@@ -370,7 +370,12 @@ class PaperDeploymentService:
         message: str | None,
     ) -> PaperRun:
         source = run.status
-        now = datetime.now(timezone.utc)
+        # One clock authority: activation and worker leases stamp this row with the
+        # database clock, so lifecycle transitions must too. Mixing in the application
+        # clock let a skewed host write a timestamp the next lease update "preceded".
+        now = await self.session.scalar(select(func.clock_timestamp()))
+        if now is None:
+            now = datetime.now(timezone.utc)
         run.status = target
         run.updated_at = now
         if target == "paused":

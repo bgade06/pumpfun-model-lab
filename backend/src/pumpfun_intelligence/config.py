@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8000, ge=1, le=65535)
     database_url: str = "postgresql+asyncpg://pumpfun:pumpfun@localhost:5432/pumpfun"
+    # Optional ephemeral fan-out for the live WebSocket stream. PostgreSQL stays the
+    # only durable store; without a URL the stream is disabled and nothing else changes.
+    redis_url: Optional[str] = None
+    live_stream_publish_buffer: int = Field(default=5000, ge=100, le=100_000)
+    live_stream_client_queue_size: int = Field(default=500, ge=10, le=10_000)
     pumpportal_ws_url: str = "wss://pumpportal.fun/api/data"
     pumpportal_api_key: Optional[str] = None
     ingestion_enabled: bool = False

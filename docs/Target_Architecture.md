@@ -97,7 +97,10 @@ This reduces import and Alembic complexity; domain services remain isolated by c
   resource existence.
 - Worker ID plus generation/attempt is a fencing token. `SKIP LOCKED` prevents duplicate claims.
 - Paper claims are ordered by least-recently processed time to prevent run starvation.
-- Ingestion uses PostgreSQL advisory leadership; no Redis/Celery dependency is justified for MVP.
+- Ingestion uses PostgreSQL advisory leadership and workers use PostgreSQL leases; no broker-backed
+  queue is justified for MVP.
+- Redis carries only the ephemeral live event stream (pub/sub, no persistence). It is published to
+  after the PostgreSQL commit through a bounded buffer, so its failure cannot lose or delay evidence.
 - API, worker, and ingestion roles write durable heartbeats. Logs are structured and HTTP metric
   labels are bounded.
 - Migrations are a one-shot deployment role. Images run non-root with read-only filesystems.
@@ -171,7 +174,8 @@ a separately reviewed migration and retention decision.
 - claims of edge, profitability, or production fill realism;
 - non-SOL-quoted Pump.fun experiment support;
 - raw-event deletion without tested archive and restore;
-- Kubernetes, Redis, Celery, Kafka, or a separate feature store without measured need.
+- Kubernetes, Celery, Kafka, a separate feature store, or durable state in Redis without measured
+  need.
 
 ## Comment policy
 

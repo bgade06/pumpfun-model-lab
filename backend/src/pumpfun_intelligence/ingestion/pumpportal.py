@@ -30,6 +30,7 @@ from pumpfun_intelligence.ingestion.coverage import (
     CoverageRepository,
 )
 from pumpfun_intelligence.ingestion.health import FeedHealth
+from pumpfun_intelligence.streaming.publisher import LiveEventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -41,10 +42,17 @@ SUBSCRIPTIONS: tuple[dict[str, Any], ...] = (
 
 
 class PumpPortalIngestor:
-    def __init__(self, settings: Settings, database: Database, health: FeedHealth) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        database: Database,
+        health: FeedHealth,
+        publisher: Optional[LiveEventPublisher] = None,
+    ) -> None:
         self.settings = settings
         self.database = database
         self.health = health
+        self.publisher = publisher
         self._stopping = asyncio.Event()
 
     async def run(self) -> None:
@@ -144,6 +152,9 @@ class PumpPortalIngestor:
             async with self.database.sessions() as session:
                 await EventRepository(session).add(event)
             self.health.events_stored += 1
+            if self.publisher is not None and event.event_type is not EventType.UNKNOWN:
+                # Only after the durable commit, so the stream never leads the log.
+                self.publisher.offer([event])
             return event
         except (json.JSONDecodeError, EventNormalizationError, ValidationError) as exc:
             self.health.events_rejected += 1
